@@ -1,3 +1,7 @@
+### 0.11.22
+
+- **хвосты**: `_menu_tmp_cleanup` — единая чистка `/tmp/nfqws-*` + `/opt/tmp/opkg-*` при входе/выходе меню и в U
+
 ### 0.11.21
 
 - **U / OPKG**: чистка `/opt/tmp/opkg-*` (хвосты после update/upgrade); soft `opkg update` при частичном сбое feed

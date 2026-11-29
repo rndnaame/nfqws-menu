@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.21"
+SCRIPT_VERSION="0.11.22"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -4262,6 +4262,7 @@ menu_update_hosts() {
   info "Загрузка hosts..."
   if ! download_file "$hosts_url" "$tmp"; then
     error "Не удалось загрузить $hosts_url"
+    rm -f "$tmp" "$sec_file"
     return 1
   fi
 
@@ -5933,7 +5934,7 @@ opkg_upgrade_all() {
   fi
 
   opkg_kill_others 2>/dev/null || true
-  _opkg_tmp_cleanup 2>/dev/null || true
+  _menu_tmp_cleanup 2>/dev/null || true
   info "Готово."
 }
 
@@ -6483,17 +6484,17 @@ http://mirrors.nju.edu.cn/entware http://entware.diversion.ch http://bin.entware
 }
 
 # Удалить хвосты bootstrap/probe в /tmp (в т.ч. от прошлых запусков)
-# Хвосты opkg: /opt/tmp/opkg-XXXX (download/unpack) + наши /tmp/opkg-*.
+# ---------------------------------------------------------------------------
+# Очистка хвостов /tmp и /opt/tmp (обрывы SSH, Ctrl+C, opkg)
+# ---------------------------------------------------------------------------
 # opkg.lock не трогаем — снимает opkg_kill_others.
 _opkg_tmp_cleanup() {
-  # наши probe/bootstrap/логи
   rm -f /tmp/opkg-boot-* /tmp/opkg-probe-* /tmp/opkg-wget-* \
         /tmp/opkg-status-* /tmp/opkg-reach-* \
         /tmp/nfqws-opkg-quiet.*.log /tmp/nfqws-opkg-upg.*.log 2>/dev/null || true
   rm -f /tmp/opkg-upd-$$.log /tmp/opkg-upd-last.log 2>/dev/null || true
   rm -rf /tmp/opkg-par-* 2>/dev/null || true
 
-  # Entware: /opt/tmp/opkg-<rand> после обрыва update/upgrade (как opkg-1w7oje)
   if [ -d /opt/tmp ]; then
     for d in /opt/tmp/opkg-*; do
       [ -e "$d" ] || continue
@@ -6504,7 +6505,6 @@ _opkg_tmp_cleanup() {
     done
   fi
 
-  # /tmp/opkg-<rand> если TMPDIR=/tmp
   for d in /tmp/opkg-*; do
     [ -e "$d" ] || continue
     case "$d" in
@@ -6512,6 +6512,34 @@ _opkg_tmp_cleanup() {
       *) rm -rf "$d" 2>/dev/null || true ;;
     esac
   done
+}
+
+# Все рабочие tmp меню (кроме pidfile и SHA256-кэшей на сессию).
+_menu_tmp_cleanup() {
+  # remote installers / логи шагов
+  rm -f /tmp/nfqws-remote-*.sh \
+        /tmp/nfqws-dpi-upd-*.log /tmp/nfqws-awg-upx.*.log \
+        /tmp/nfqws-menu-update-*.sh /tmp/nfqws-menu-upd-* 2>/dev/null || true
+
+  # strategies / lists / rkn / mode
+  rm -f /tmp/nfqws-strategy-*.conf /tmp/nfqws-list-* \
+        /tmp/nfqws-ipset-*.txt /tmp/nfqws-mode-*.conf \
+        /tmp/nfqws-rkn-*.txt /tmp/nfqws-rkn-ex-*.conf \
+        /tmp/nfqws-conf-dot-*.tmp 2>/dev/null || true
+
+  # hosts
+  rm -f /tmp/nfqws-hosts-*.txt /tmp/nfqws-hosts-sec-*.txt \
+        /tmp/nfqws-hosts-dom-*.txt /tmp/nfqws-hosts-pairs-*.txt \
+        /tmp/nfqws-hosts-uniq-*.txt 2>/dev/null || true
+
+  # fake:blob
+  rm -f /tmp/nfqws-fakeblob-* /tmp/nfqws-blob-cands-* \
+        /tmp/nfqws-local-blobs-* /tmp/nfqws-repo-blobs-* 2>/dev/null || true
+
+  # dns / ipk / прочее
+  rm -f /tmp/dns_rem_list.txt /tmp/ipk-ex-* /tmp/dns_filter_nfqws* 2>/dev/null || true
+
+  _opkg_tmp_cleanup
 }
 
 # Bootstrap: wget-ssl первым (без него https:// в opkg = «not an http or ftp url»),
@@ -7565,8 +7593,10 @@ upd_cache_fresh() {
 
 upd_cleanup() {
   [ -n "${UPD_JOB:-}" ] && kill "$UPD_JOB" 2>/dev/null
+  UPD_JOB=""
   rm -f "${UPD_CACHE}.tmp.$$" 2>/dev/null
   rm -f "${MENU_PIDFILE:-/tmp/nfqws-menu.pid}" 2>/dev/null
+  _menu_tmp_cleanup 2>/dev/null || true
   return 0
 }
 
@@ -7611,6 +7641,8 @@ ensure_single_instance() {
     warn "Лишний процесс меню (PID $p) — завершаем..."
     _menu_kill_pid "$p"
   done
+  # хвосты прошлого сеанса (SSH drop / Ctrl+Z)
+  _menu_tmp_cleanup 2>/dev/null || true
   mkdir -p "$(dirname "$MENU_PIDFILE")" 2>/dev/null || true
   printf '%s\n' "$$" > "$MENU_PIDFILE"
   return 0
