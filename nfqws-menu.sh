@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.19"
+SCRIPT_VERSION="0.11.20"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -25,6 +25,12 @@ CURL_CONNECT_TIMEOUT=5
 CURL_MAX_TIME=25
 CURL_MAX_TIME_LARGE=180   # rkn.list ~2 МБ и подобные
 WGET_TIMEOUT=20
+
+# Рабочий HTTPS-клиент: curl | wget | "" (после http_client_probe).
+# Важно: command -v curl успешен и при битых .so / symbol lookup —
+# поэтому проверяем реальный запуск curl --version.
+HTTP_CLIENT=""
+HTTP_CLIENT_WARNED=0
 
 # LD_LIBRARY_PATH не экспортируем глобально: /opt ломает ndmc (OpenSSL),
 # system-only ломает Entware wget/curl. Для ndmc — отдельная обёртка.
@@ -343,45 +349,95 @@ github_alt_urls() {
   printf '%s\n' "$url"
 }
 
+# Проверка HTTPS-клиента: curl должен реально запускаться (не только path).
+# Битый curl (libnghttp2 / symbol lookup) → предупреждение и fallback на wget.
+http_client_probe() {
+  local err
+  if [ -n "$HTTP_CLIENT" ]; then
+    [ "$HTTP_CLIENT" != "none" ]
+    return $?
+  fi
+
+  if command -v curl >/dev/null 2>&1; then
+    if curl --version >/dev/null 2>&1; then
+      HTTP_CLIENT=curl
+      return 0
+    fi
+    if [ "$HTTP_CLIENT_WARNED" -eq 0 ]; then
+      HTTP_CLIENT_WARNED=1
+      err=$(curl --version 2>&1 | head -1)
+      warn "curl установлен, но не работает${err:+: $err}"
+      warn "Частая причина: libnghttp2 / рассинхрон curl и libcurl."
+      warn "Исправление: opkg update && opkg install --force-reinstall curl libcurl libnghttp2 ca-certificates"
+    fi
+  fi
+
+  if command -v wget >/dev/null 2>&1; then
+    # GNU wget-ssl: --version; BusyBox: может не поддержать — всё равно пробуем
+    HTTP_CLIENT=wget
+    return 0
+  fi
+  if [ -x /opt/libexec/wget-ssl ]; then
+    HTTP_CLIENT=wget
+    return 0
+  fi
+
+  HTTP_CLIENT=none
+  if [ "$HTTP_CLIENT_WARNED" -eq 0 ]; then
+    HTTP_CLIENT_WARNED=1
+    error "Нет рабочего HTTPS-клиента (curl/wget-ssl)."
+    warn "Установите: opkg install curl libcurl wget-ssl ca-certificates libnghttp2"
+  fi
+  return 1
+}
+
 # Одна попытка HTTP GET в stdout
 _http_get_stdout() {
   local url="$1" iface="${2:-}"
-  if command -v curl >/dev/null 2>&1; then
-    if [ -n "$iface" ]; then
-      curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-        --interface "$iface" "$url" 2>/dev/null
-    else
-      curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-        "$url" 2>/dev/null
-    fi
-  elif [ -z "$iface" ] && command -v wget >/dev/null 2>&1; then
-    wget -qO- -T "$WGET_TIMEOUT" "$url" 2>/dev/null
-  else
-    return 1
-  fi
+  http_client_probe || return 1
+  case "$HTTP_CLIENT" in
+    curl)
+      if [ -n "$iface" ]; then
+        curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+          --interface "$iface" "$url" 2>/dev/null
+      else
+        curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+          "$url" 2>/dev/null
+      fi
+      ;;
+    wget)
+      [ -n "$iface" ] && return 1
+      wget -qO- -T "$WGET_TIMEOUT" "$url" 2>/dev/null
+      ;;
+    *) return 1 ;;
+  esac
 }
 
 # Одна попытка HTTP GET в файл
 _http_get_file() {
   local url="$1" dest="$2" iface="${3:-}"
   rm -f "$dest"
-  if command -v curl >/dev/null 2>&1; then
-    if [ -n "$iface" ]; then
-      curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-        --interface "$iface" \
-        -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-        "$url" -o "$dest" 2>/dev/null
-    else
-      curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-        -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
-        "$url" -o "$dest" 2>/dev/null
-    fi
-  elif [ -z "$iface" ] && command -v wget >/dev/null 2>&1; then
-    wget -qO "$dest" -T "$WGET_TIMEOUT" --no-cache "$url" 2>/dev/null || \
-      wget -qO "$dest" -T "$WGET_TIMEOUT" "$url" 2>/dev/null
-  else
-    return 1
-  fi
+  http_client_probe || return 1
+  case "$HTTP_CLIENT" in
+    curl)
+      if [ -n "$iface" ]; then
+        curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+          --interface "$iface" \
+          -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+          "$url" -o "$dest" 2>/dev/null
+      else
+        curl -fsSL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+          -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+          "$url" -o "$dest" 2>/dev/null
+      fi
+      ;;
+    wget)
+      [ -n "$iface" ] && return 1
+      wget -qO "$dest" -T "$WGET_TIMEOUT" --no-cache "$url" 2>/dev/null || \
+        wget -qO "$dest" -T "$WGET_TIMEOUT" "$url" 2>/dev/null
+      ;;
+    *) return 1 ;;
+  esac
   [ -f "$dest" ] && [ -s "$dest" ]
 }
 
@@ -390,21 +446,24 @@ _http_get_file() {
 _http_get_file_progress() {
   local url="$1" dest="$2" iface="${3:-}"
   rm -f "$dest"
-  if command -v curl >/dev/null 2>&1; then
-    if [ -n "$iface" ]; then
-      curl -fL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-        --interface "$iface" --progress-bar -o "$dest" "$url"
-    else
-      curl -fL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-        --progress-bar -o "$dest" "$url"
-    fi
-  elif [ -z "$iface" ] && command -v wget >/dev/null 2>&1; then
-    # без -q — показывает % / скорость
-    wget -O "$dest" -T "$WGET_TIMEOUT" --no-cache "$url" || \
-      wget -O "$dest" -T "$WGET_TIMEOUT" "$url"
-  else
-    return 1
-  fi
+  http_client_probe || return 1
+  case "$HTTP_CLIENT" in
+    curl)
+      if [ -n "$iface" ]; then
+        curl -fL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+          --interface "$iface" --progress-bar -o "$dest" "$url"
+      else
+        curl -fL --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
+          --progress-bar -o "$dest" "$url"
+      fi
+      ;;
+    wget)
+      [ -n "$iface" ] && return 1
+      wget -O "$dest" -T "$WGET_TIMEOUT" --no-cache "$url" || \
+        wget -O "$dest" -T "$WGET_TIMEOUT" "$url"
+      ;;
+    *) return 1 ;;
+  esac
   [ -f "$dest" ] && [ -s "$dest" ]
 }
 
@@ -497,7 +556,9 @@ download_file() {
     break
   done
 
-  if [ "$ok" -ne 1 ] && command -v curl >/dev/null 2>&1; then
+  # --interface только у рабочего curl (битый curl сюда не попадёт)
+  http_client_probe 2>/dev/null || true
+  if [ "$ok" -ne 1 ] && [ "$HTTP_CLIENT" = "curl" ]; then
     for iface in $(list_up_fallback_ifaces); do
       warn "Основной канал недоступен, пробуем через $iface ..." >&2
       for alt in $(github_alt_urls "$url"); do
@@ -7698,6 +7759,8 @@ run_menu_choice() {
 
 main_menu() {
   ensure_single_instance
+  # Разово: битый curl (libnghttp2 / symbol lookup) → warn + wget
+  http_client_probe 2>/dev/null || true
   upd_start
   while true; do
     clear 2>/dev/null || true
