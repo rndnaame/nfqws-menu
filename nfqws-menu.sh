@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.23"
+SCRIPT_VERSION="0.11.24"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -7792,7 +7792,7 @@ run_menu_choice() {
         info "$LBL_00."
         return 2
         ;;
-      *) warn "${LBL_INVALID:-Invalid menu option}"; return 1 ;;
+      *) warn "${LBL_INVALID:-Invalid menu option}"; return 0 ;;
   esac
   return 0
 }
@@ -7847,13 +7847,16 @@ main_menu() {
     elif [ "$READ_RC" = 1 ]; then
       continue    # пришла фоновая проверка версий — перерисуем с метками
     else
-      exit 1      # stdin закрыт: как и раньше, выходим из меню
+      exit 0      # stdin закрыт — тихий выход (не ✗ в промпте)
     fi
 
-    # || true — при set -e любой return 1 из пункта не должен завершать скрипт
-    run_menu_choice "$choice"
-    rc=$?
-    [ "$rc" = 2 ] && exit 0
+    # set -e: ненулевой return иначе завершает скрипт с тем же кодом
+    # (выход return 2 → промпт ✗ вместо ✓). Ловим через ||.
+    rc=0
+    run_menu_choice "$choice" || rc=$?
+    if [ "$rc" -eq 2 ]; then
+      exit 0
+    fi
     [ "$choice" = "77" ] && continue
 
 
@@ -8004,10 +8007,10 @@ if [ -n "${1:-}" ]; then
   printf '%s\n' "${CYAN}${BOLD}NFQWS-MENU v${SCRIPT_VERSION}${NC} → $1 ($_arg)"
   echo
   detect_arch 2>/dev/null || true
-  run_menu_choice "$_arg"
-  rc=$?
-  [ "$rc" = 2 ] && exit 0
-  [ "$rc" = 1 ] && exit 1
+  rc=0
+  run_menu_choice "$_arg" || rc=$?
+  [ "$rc" -eq 2 ] && exit 0
+  [ "$rc" -eq 1 ] && exit 1
   exit 0
 fi
 
