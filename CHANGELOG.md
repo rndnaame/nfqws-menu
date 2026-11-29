@@ -1,3 +1,7 @@
+### 0.11.21
+
+- **U / OPKG**: чистка `/opt/tmp/opkg-*` (хвосты после update/upgrade); soft `opkg update` при частичном сбое feed
+
 ### 0.11.19
 
 - **U / awg UPX**: порог размера 14M (mipsel UPX ~10.6M больше не пропускался); поиск бинаря + статус full/opkg

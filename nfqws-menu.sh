@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.20"
+SCRIPT_VERSION="0.11.21"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -5114,12 +5114,36 @@ update_awg_manager_upx_auto() {
 # opkg update/upgrade без простыни Downloading… (лог при ошибке).
 _opkg_quiet() {
   local log="/tmp/nfqws-opkg-quiet.$$.log" rc=0
-  if "$@" >"$log" 2>&1; then
+  "$@" >"$log" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
     rm -f "$log"
     return 0
   fi
-  rc=$?
   warn "команда failed ($rc): $*"
+  tail -25 "$log" 2>/dev/null || true
+  rm -f "$log"
+  return "$rc"
+}
+
+# opkg update: код ≠0 если хоть один feed упал. Для U достаточно,
+# если основной list/entware обновился или в логе есть Updated list.
+_opkg_update_soft() {
+  local log="/tmp/nfqws-opkg-quiet.$$.log" rc=0
+  opkg update >"$log" 2>&1
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$log"
+    return 0
+  fi
+  if grep -q 'Updated list of available packages' "$log" 2>/dev/null; then
+    # частичный успех (часто падает только bin.entware, keendev/nfqws ok)
+    warn "opkg update: частичный сбой (код $rc), часть репозиториев обновлена"
+    grep -E 'Failed|\*\*\*|Collected errors' "$log" 2>/dev/null | tail -8 || true
+    rm -f "$log"
+    return 0
+  fi
+  warn "opkg update failed ($rc)"
   tail -25 "$log" 2>/dev/null || true
   rm -f "$log"
   return "$rc"
@@ -5814,10 +5838,12 @@ opkg_upgrade_all() {
   fi
 
   info "1/6  opkg update ..."
-  if ! _opkg_quiet opkg update; then
+  if ! _opkg_update_soft; then
+    _opkg_tmp_cleanup 2>/dev/null || true
     error "opkg update не удался."
     return 1
   fi
+  _opkg_tmp_cleanup 2>/dev/null || true
   info "    ok"
 
   info "2/6  busybox / poorbox ..."
@@ -5874,14 +5900,17 @@ opkg_upgrade_all() {
   fi
 
   info "5/6  opkg upgrade ..."
-  if ! _opkg_quiet opkg update; then
+  if ! _opkg_update_soft; then
+    _opkg_tmp_cleanup 2>/dev/null || true
     error "Повторный opkg update не удался."
     return 1
   fi
   if ! _opkg_upgrade_report; then
+    _opkg_tmp_cleanup 2>/dev/null || true
     error "opkg upgrade не удался."
     return 1
   fi
+  _opkg_tmp_cleanup 2>/dev/null || true
   refresh_opkg_cache
 
   if [ -x /opt/bin/dpi-detector ]; then
@@ -5903,6 +5932,8 @@ opkg_upgrade_all() {
     info "6/6  dpi-detector — нет"
   fi
 
+  opkg_kill_others 2>/dev/null || true
+  _opkg_tmp_cleanup 2>/dev/null || true
   info "Готово."
 }
 
@@ -6452,9 +6483,35 @@ http://mirrors.nju.edu.cn/entware http://entware.diversion.ch http://bin.entware
 }
 
 # Удалить хвосты bootstrap/probe в /tmp (в т.ч. от прошлых запусков)
+# Хвосты opkg: /opt/tmp/opkg-XXXX (download/unpack) + наши /tmp/opkg-*.
+# opkg.lock не трогаем — снимает opkg_kill_others.
 _opkg_tmp_cleanup() {
-  rm -f /tmp/opkg-boot-* /tmp/opkg-probe-* 2>/dev/null || true
+  # наши probe/bootstrap/логи
+  rm -f /tmp/opkg-boot-* /tmp/opkg-probe-* /tmp/opkg-wget-* \
+        /tmp/opkg-status-* /tmp/opkg-reach-* \
+        /tmp/nfqws-opkg-quiet.*.log /tmp/nfqws-opkg-upg.*.log 2>/dev/null || true
+  rm -f /tmp/opkg-upd-$$.log /tmp/opkg-upd-last.log 2>/dev/null || true
   rm -rf /tmp/opkg-par-* 2>/dev/null || true
+
+  # Entware: /opt/tmp/opkg-<rand> после обрыва update/upgrade (как opkg-1w7oje)
+  if [ -d /opt/tmp ]; then
+    for d in /opt/tmp/opkg-*; do
+      [ -e "$d" ] || continue
+      case "$d" in
+        */opkg.lock) continue ;;
+        *) rm -rf "$d" 2>/dev/null || true ;;
+      esac
+    done
+  fi
+
+  # /tmp/opkg-<rand> если TMPDIR=/tmp
+  for d in /tmp/opkg-*; do
+    [ -e "$d" ] || continue
+    case "$d" in
+      */opkg.lock) continue ;;
+      *) rm -rf "$d" 2>/dev/null || true ;;
+    esac
+  done
 }
 
 # Bootstrap: wget-ssl первым (без него https:// в opkg = «not an http or ftp url»),
