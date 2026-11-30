@@ -18,7 +18,7 @@
 #   sh installer_warpscout.sh
 #   curl -fsSL https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_warpscout.sh | sh
 
-SCRIPT_VERSION="0.3.3"
+SCRIPT_VERSION="0.3.4"
 
 # ANSI (portable для ash/BusyBox)
 RED=$(printf '\033[0;31m')
@@ -68,7 +68,7 @@ FIND_JUNK_LOG="/opt/root/warpscout-find-junk.log"
 # Официальные релизы (arm64 / mips / mipsle softfloat и др.)
 GITHUB_REPO="vernette/warpscout"
 # fallback, если GitHub API недоступен
-PIN_VERSION="0.17.0"
+PIN_VERSION="0.18.0"
 WS_VERSION=""
 WS_VERSION_SOURCE=""
 AWG_SETTINGS="/opt/etc/awg-manager/settings.json"
@@ -3604,7 +3604,8 @@ main_menu() {
     echo
     printf '%s\n' "  ${BOLD}Поиск рабочих эндпоинтов Cloudflare WARP${NC}"
     printf '%s\n' "  ${DIM}релизы       github.com/${GITHUB_REPO}${NC}"
-    printf '%s\n' "  ${DIM}pin / bin    v${PIN_VERSION}  →  ${BIN}${NC}"
+    printf '%s\n' "  ${DIM}pin fallback v${PIN_VERSION}${NC}"
+    printf '%s\n' "  ${DIM}bin path     ${BIN}${NC}"
     echo
     show_status
     echo
