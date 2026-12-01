@@ -68,7 +68,7 @@ FIND_JUNK_LOG="/opt/root/warpscout-find-junk.log"
 # Официальные релизы (arm64 / mips / mipsle softfloat и др.)
 GITHUB_REPO="vernette/warpscout"
 # fallback, если GitHub API недоступен
-PIN_VERSION="0.18.0"
+PIN_VERSION="0.17.0"
 WS_VERSION=""
 WS_VERSION_SOURCE=""
 AWG_SETTINGS="/opt/etc/awg-manager/settings.json"
@@ -1324,7 +1324,7 @@ do_find_junk() {
 # ---------------------------------------------------------------------------
 do_scan() {
   echo
-  info "Сканирование адресов (протокол AWG)"
+  info "Сканирование адресов (AWG / AWG 3.1)"
   if ! is_installed; then
     error "warpscout не установлен. Сначала пункт 1."
     return 1
@@ -1343,6 +1343,34 @@ do_scan() {
   SCAN_GEN_I1=""
   SCAN_N=3
   SCAN_FULL=0
+  SCAN_PROTO="awg"
+
+  echo
+  printf '%s\n' "${BOLD}Протокол:${NC}"
+  echo "  1) awg     — AmneziaWG (рекомендуется для AWG-M / system WG)"
+  echo "  2) awg31   — AmneziaWG 3.1 (-p awg31: padding/rekey/…)"
+  echo "     ${DIM}клиент должен поддерживать 3.1; Keenetic/AWG-M могут игнор. поля 3.1${NC}"
+  echo "  0) Отмена"
+  echo
+  printf '  %sВыбор [1]:%s ' "$BOLD" "$NC"
+  _psel=$(read_choice)
+  echo
+  case "$_psel" in
+    0) info "Отменено."; return 0 ;;
+    ""|1)
+      SCAN_PROTO="awg"
+      info "Протокол: -p awg"
+      ;;
+    2)
+      SCAN_PROTO="awg31"
+      info "Протокол: -p awg31 (AmneziaWG 3.1)"
+      warn "Для apply в AWG-M/system WG надёжнее потом использовать conf с -p awg, либо клиент с поддержкой 3.1."
+      ;;
+    *)
+      warn "Неверный выбор."
+      return 1
+      ;;
+  esac
 
   echo
   printf '%s\n' "${BOLD}Ноды Cloudflare:${NC}"
@@ -1474,7 +1502,7 @@ do_scan() {
       ;;
   esac
 
-  set -- scan -p awg -P -o "$SCAN_OUT" -conf "$CONF_OUT"
+  set -- scan -p "$SCAN_PROTO" -P -o "$SCAN_OUT" -conf "$CONF_OUT"
   if [ -n "$SCAN_EXCLUDE_NODE" ]; then
     set -- "$@" -exclude-node "$SCAN_EXCLUDE_NODE"
   fi
@@ -3604,8 +3632,7 @@ main_menu() {
     echo
     printf '%s\n' "  ${BOLD}Поиск рабочих эндпоинтов Cloudflare WARP${NC}"
     printf '%s\n' "  ${DIM}релизы       github.com/${GITHUB_REPO}${NC}"
-    printf '%s\n' "  ${DIM}pin fallback v${PIN_VERSION}${NC}"
-    printf '%s\n' "  ${DIM}bin path     ${BIN}${NC}"
+    printf '%s\n' "  ${DIM}pin / bin    v${PIN_VERSION}  →  ${BIN}${NC}"
     echo
     show_status
     echo
