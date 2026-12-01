@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.25"
+SCRIPT_VERSION="0.11.26"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -4798,6 +4798,19 @@ remove_tg_ws_proxy_go() {
       info "Каталог /opt/etc/tg-ws-proxy удалён."
     else
       info "Конфиг оставлен в /opt/etc/tg-ws-proxy."
+    fi
+  fi
+  # feedly добавлен installer_tgws_go — убрать, если больше не нужен
+  if ls /opt/etc/opkg/feedly.conf /opt/etc/opkg/feedly_*.conf >/dev/null 2>&1; then
+    if confirm_yes "Удалить репозиторий feedly (/opt/etc/opkg/feedly*.conf)?"; then
+      rm -f /opt/etc/opkg/feedly.conf /opt/etc/opkg/feedly_*.conf
+      rm -f /opt/var/opkg-lists/feedly_* 2>/dev/null || true
+      if [ -f /opt/etc/opkg.conf ]; then
+        sed -i -e '/^[[:space:]]*src\/gz[[:space:]]*feedly_/d' /opt/etc/opkg.conf 2>/dev/null || true
+      fi
+      info "Репозиторий feedly удалён."
+    else
+      info "Репозиторий feedly оставлен."
     fi
   fi
   return 0
