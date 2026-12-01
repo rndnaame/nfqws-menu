@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.24"
+SCRIPT_VERSION="0.11.25"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1228,6 +1228,11 @@ show_installed() {
     extras="${extras}tool|tg-ws-proxy-rs|${v:-ok}|tg-ws-proxy-rs
 "
   fi
+  if is_tg_ws_proxy_go_installed 2>/dev/null; then
+    v=$(tg_ws_proxy_go_version 2>/dev/null) || v="ok"
+    extras="${extras}tool|tg-ws-proxy|${v:-ok}|tg-ws-proxy
+"
+  fi
   if [ -x /opt/bin/dpi-detector ]; then
     v=$(dpi_detector_version 2>/dev/null) || v="ok"
     extras="${extras}tool|dpi-detector|${v:-ok}|
@@ -1371,6 +1376,10 @@ show_installed() {
       if ("tg-ws-proxy-rs" in tools) {
         row("tg-ws-proxy-rs", tools["tg-ws-proxy-rs"],
             mark_run(proc_has("tg-ws-proxy-rs")) mark_upd("tg-ws-proxy-rs", tools["tg-ws-proxy-rs"]))
+      }
+      if ("tg-ws-proxy" in tools) {
+        row("tg-ws-proxy", tools["tg-ws-proxy"],
+            mark_run(proc_has("tg-ws-proxy")))
       }
       emit_opkg("magitrickle", "magitrickle", "")
       if ("dpi-detector" in tools) {
@@ -4675,14 +4684,20 @@ menu_keenkit() {
   run_menu_remote_sh "12" "KeenKit" "$KEENKIT_INSTALL_URL" 500 || return 1
 }
 # ---------------------------------------------------------------------------
-# 16. TG WS Proxy Rust — installer_tgws_rs.sh (этот репозиторий)
+# 16. TG WS Proxy — Rust (valnesfjord) / Go (spatiumstas feedly)
 # ---------------------------------------------------------------------------
 TG_WS_PROXY_RS_BIN="/opt/bin/tg-ws-proxy-rs"
 TG_WS_PROXY_RS_INIT="/opt/etc/init.d/S99tg-ws-proxy-rs"
 TG_WS_PROXY_RS_CONF_DIR="/opt/etc/tg-ws-proxy-rs"
 TGWS_RS_INSTALL_URL="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_tgws_rs.sh"
+TGWS_GO_INSTALL_URL="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_tgws_go.sh"
+TG_WS_PROXY_GO_BIN="/opt/bin/tg-ws-proxy"
+TG_WS_PROXY_GO_INIT="/opt/etc/init.d/S99tg-ws-proxy"
 
 is_tg_ws_proxy_rs_installed() { [ -x "$TG_WS_PROXY_RS_BIN" ]; }
+is_tg_ws_proxy_go_installed() {
+  [ -x "$TG_WS_PROXY_GO_BIN" ] || opkg list-installed 2>/dev/null | grep -q "^tg-ws-proxy "
+}
 
 tg_ws_proxy_rs_version() {
   [ -x "$TG_WS_PROXY_RS_BIN" ] || return 1
@@ -4690,13 +4705,52 @@ tg_ws_proxy_rs_version() {
     sed -n 's/.*[[:space:]]\([0-9][0-9.]*\)[[:space:]]*$/\1/p'
 }
 
-menu_tg_ws_proxy_rs() {
-  # min≈2000: установщик ~25+ КБ; download_sh_validated проверит размер
-  if ! run_menu_remote_sh "16" "TG WS Proxy Rust" "$TGWS_RS_INSTALL_URL" 8000; then
-    error "Установщик tg-ws-proxy-rs завершился с ошибкой."
-    return 1
+tg_ws_proxy_go_version() {
+  if opkg list-installed 2>/dev/null | grep -q "^tg-ws-proxy "; then
+    opkg list-installed 2>/dev/null | sed -n "s/^tg-ws-proxy - //p" | head -1
+    return 0
   fi
+  [ -x "$TG_WS_PROXY_GO_BIN" ] || return 1
+  echo "installed"
 }
+
+menu_tg_ws_proxy() {
+  local choice
+  echo
+  info "TG WS Proxy — выбор реализации"
+  echo
+  printf "  1) Go  (spatiumstas/feedly)  — рекомендуем: живой список CF с GitHub\n"
+  printf "  2) Rust (valnesfjord)        — если CF/default-domains отвечают\n"
+  printf "  0) Назад\n"
+  echo
+  if is_tg_ws_proxy_go_installed; then
+    info "Сейчас Go: $(tg_ws_proxy_go_version 2>/dev/null || echo ok)"
+  fi
+  if is_tg_ws_proxy_rs_installed; then
+    info "Сейчас Rust: $(tg_ws_proxy_rs_version 2>/dev/null || echo ok)"
+  fi
+  ask "Ваш выбор [1]: "
+  read_menu choice || choice=1
+  case "$choice" in
+    ""|1|g|G|go|Go)
+      if ! run_menu_remote_sh "16" "TG WS Proxy Go" "$TGWS_GO_INSTALL_URL" 2000; then
+        error "Установщик tg-ws-proxy (Go) завершился с ошибкой."
+        return 1
+      fi
+      ;;
+    2|r|R|rs|rust|Rust)
+      if ! run_menu_remote_sh "16" "TG WS Proxy Rust" "$TGWS_RS_INSTALL_URL" 8000; then
+        error "Установщик tg-ws-proxy-rs завершился с ошибкой."
+        return 1
+      fi
+      ;;
+    0|q|Q) return 0 ;;
+    *) warn "Неизвестный пункт."; return 1 ;;
+  esac
+}
+
+# совместимость со старым именем
+menu_tg_ws_proxy_rs() { menu_tg_ws_proxy; }
 
 remove_tg_ws_proxy_rs() {
   is_tg_ws_proxy_rs_installed || { warn "tg-ws-proxy-rs не установлен."; return 0; }
@@ -4726,6 +4780,29 @@ remove_tg_ws_proxy_rs() {
   fi
   return 0
 }
+
+remove_tg_ws_proxy_go() {
+  if ! is_tg_ws_proxy_go_installed; then
+    warn "tg-ws-proxy (Go) не установлен."
+    return 0
+  fi
+  [ -x "$TG_WS_PROXY_GO_INIT" ] && "$TG_WS_PROXY_GO_INIT" stop 2>/dev/null
+  if opkg list-installed 2>/dev/null | grep -q "^tg-ws-proxy "; then
+    opkg remove tg-ws-proxy 2>/dev/null || true
+  fi
+  rm -f "$TG_WS_PROXY_GO_BIN" "$TG_WS_PROXY_GO_INIT" 2>/dev/null
+  info "tg-ws-proxy (Go) удалён."
+  if [ -d /opt/etc/tg-ws-proxy ]; then
+    if confirm_no "Удалить конфиг и секрет (/opt/etc/tg-ws-proxy)?"; then
+      rm -rf /opt/etc/tg-ws-proxy
+      info "Каталог /opt/etc/tg-ws-proxy удалён."
+    else
+      info "Конфиг оставлен в /opt/etc/tg-ws-proxy."
+    fi
+  fi
+  return 0
+}
+
 
 
 # 13. usque-keenetic  (installer_usque.sh in this repo)
@@ -5687,6 +5764,7 @@ menu_remove() {
   is_dpi_detector_installed         && items="$items dpi-detector"
   is_awg_manager_installed          && items="$items awg-manager"
   is_tg_ws_proxy_rs_installed       && items="$items tg-ws-proxy-rs"
+  is_tg_ws_proxy_go_installed       && items="$items tg-ws-proxy"
   is_installed "usque-keenetic"     && items="$items usque-keenetic"
   is_installed "firc"               && items="$items firc"
   is_installed "magitrickle"        && items="$items magitrickle"
@@ -5739,6 +5817,7 @@ menu_remove() {
         dpi-detector)  remove_dpi_detector ;;
         awg-manager)   remove_awg_manager ;;
         tg-ws-proxy-rs) remove_tg_ws_proxy_rs ;;
+        tg-ws-proxy) remove_tg_ws_proxy_go ;;
         usque-keenetic) remove_usque_keenetic ;;
         firc)          remove_firc ;;
         magitrickle)   remove_magitrickle ;;
@@ -7831,7 +7910,7 @@ main_menu() {
     echo "      13. usque-keenetic"
     echo "      14. MagiTrickle"
     echo "      15. telemt / telemt-panel"
-    echo "      16. TG WS Proxy Rust"
+    echo "      16. TG WS Proxy (Go/Rust)"
     echo "      17. firc"
     echo "      18. warpscout"
     echo "      19. Antiscan"
@@ -7941,7 +8020,7 @@ resolve_menu_arg() {
     13|usque|usque-keenetic) printf '%s\n' "13" ;;
     14|magitrickle|magi) printf '%s\n' "14" ;;
     15|telemt|telemt-panel) printf '%s\n' "15" ;;
-    16|tgws|tg-ws|tgwsrs|tg-ws-proxy|tg-ws-proxy-rs) printf '%s\n' "16" ;;
+    16|tgws|tg-ws|tgwsrs|tg-ws-proxy|tg-ws-proxy-rs|tgwsgo) printf '%s\n' "16" ;;
     17|firc) printf '%s\n' "17" ;;
     18|warp|warpscout|warps) printf '%s\n' "18" ;;
     19|antiscan|ascn) printf '%s\n' "19" ;;

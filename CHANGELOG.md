@@ -1,27 +1,3 @@
-### 0.11.24
-
-- **выход из меню**: при `set -e` код выхода 0 (промпт ✓), а не 2 из `return 2`
-
-### 0.11.23
-
-- **удалён rci79**: пункт S→4, CLI, `installer_rci79.sh`, каталог `rci79/` (SCGI fallback в RCI-запросах меню оставлен)
-
-### 0.11.22
-
-- **хвосты**: `_menu_tmp_cleanup` — единая чистка `/tmp/nfqws-*` + `/opt/tmp/opkg-*` при входе/выходе меню и в U
-
-### 0.11.21
-
-- **U / OPKG**: чистка `/opt/tmp/opkg-*` (хвосты после update/upgrade); soft `opkg update` при частичном сбое feed
-
-### 0.11.19
-
-- **U / awg UPX**: порог размера 14M (mipsel UPX ~10.6M больше не пропускался); поиск бинаря + статус full/opkg
-
-### 0.11.18
-
-- **U / opkg upgrade**: отчёт по обновлённым пакетам (`name  old → new`), без простыни Downloading
-
 ### 0.11.17
 
 - **п.4 rkn / apply strategy** — `inject_rkn_into_mode_list`: помимо `--hostlist=rkn.list` в `MODE_LIST` добавляет `--hostlist-exclude=rkn.list` в IP-профили CUSTOM (перед `--ipset=…/ipset.list`); идемпотентно при повторном вызове и при восстановлении rkn после смены стратегии

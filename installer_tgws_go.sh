@@ -1,0 +1,197 @@
+#!/bin/sh
+# installer_tgws_go.sh — TG WS Proxy Go (spatiumstas/tg-ws-proxy-go) для Entware
+# Пакет: tg-ws-proxy из feedly (https://spatiumstas.github.io/feedly/)
+# Репозиторий: https://github.com/spatiumstas/tg-ws-proxy-go (fork Flowseal, ветка main-go)
+#
+# Запуск:
+#   sh installer_tgws_go.sh
+#   curl -fsSL https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_tgws_go.sh | sh
+#
+# Вызов из nfqws-menu (п.16 → Go):
+#   run_menu_remote_sh "16" "TG WS Proxy Go" "$TGWS_GO_INSTALL_URL" 2000
+
+INSTALLER_VERSION="1.0.0"
+INSTALLER_FEATURES="feedly-opkg,stop-rs-on-conflict,domain-refresh"
+
+# ANSI
+if [ -t 1 ]; then
+  ESC=$(printf '\033')
+  RED="${ESC}[0;31m"
+  GREEN="${ESC}[0;32m"
+  YELLOW="${ESC}[1;33m"
+  CYAN="${ESC}[0;36m"
+  BOLD="${ESC}[1m"
+  NC="${ESC}[0m"
+else
+  RED= GREEN= YELLOW= CYAN= BOLD= NC=
+fi
+
+info()  { printf '%s\n' "${GREEN}[+]${NC} $*"; }
+warn()  { printf '%s\n' "${YELLOW}[!]${NC} $*"; }
+error() { printf '%s\n' "${RED}[x]${NC} $*"; }
+ask()   { printf '%s' "${CYAN}[?]${NC} $*"; }
+
+read_menu() { read -r "$1" < /dev/tty 2>/dev/null || read -r "$1"; }
+
+confirm_yes() {
+  ask "${1:-Continue?} [Y/n]: "
+  ans=''
+  read_menu ans || return 1
+  case "$ans" in n|N|н|Н) return 1 ;; esac
+  return 0
+}
+
+confirm_no() {
+  ask "${1:-Continue?} [y/N]: "
+  ans=''
+  read_menu ans || return 1
+  case "$ans" in y|Y|д|Д) return 0 ;; esac
+  return 1
+}
+
+TG_WS_PROXY_BIN="/opt/bin/tg-ws-proxy"
+TG_WS_PROXY_INIT="/opt/etc/init.d/S99tg-ws-proxy"
+TG_WS_PROXY_CONF_DIR="/opt/etc/tg-ws-proxy"
+TG_WS_PROXY_RS_BIN="/opt/bin/tg-ws-proxy-rs"
+TG_WS_PROXY_RS_INIT="/opt/etc/init.d/S99tg-ws-proxy-rs"
+
+is_go_installed() { [ -x "$TG_WS_PROXY_BIN" ] || opkg list-installed 2>/dev/null | grep -q '^tg-ws-proxy '; }
+
+go_version() {
+  if opkg list-installed 2>/dev/null | grep -q '^tg-ws-proxy '; then
+    opkg list-installed 2>/dev/null | sed -n 's/^tg-ws-proxy - //p' | head -1
+    return 0
+  fi
+  [ -x "$TG_WS_PROXY_BIN" ] || return 1
+  "$TG_WS_PROXY_BIN" version 2>/dev/null | head -1
+}
+
+# Архитектура feedly: aarch64-3.10 | armv7-3.2 | mips-3.4 | mipsel-3.4
+feedly_arch() {
+  local line name
+  while read -r _ name _; do
+    case "$name" in
+      aarch64-3.10|armv7-3.2|mips-3.4|mipsel-3.4) printf '%s\n' "$name"; return 0 ;;
+    esac
+  done <<EOF
+$(opkg print-architecture 2>/dev/null)
+EOF
+  # fallback по uname
+  case "$(uname -m 2>/dev/null)" in
+    aarch64|arm64) printf 'aarch64-3.10\n'; return 0 ;;
+    armv7*|arm)    printf 'armv7-3.2\n'; return 0 ;;
+    mipsel)        printf 'mipsel-3.4\n'; return 0 ;;
+    mips)          printf 'mips-3.4\n'; return 0 ;;
+  esac
+  return 1
+}
+
+ensure_feedly_repo() {
+  local arch conf="/opt/etc/opkg/feedly.conf" url
+  arch=$(feedly_arch) || {
+    error "Архитектура не поддерживается feedly (нужны aarch64-3.10 / armv7-3.2 / mips-3.4 / mipsel-3.4)."
+    return 1
+  }
+  url="https://spatiumstas.github.io/feedly/${arch}"
+  mkdir -p /opt/etc/opkg
+  # один src/gz без дублей
+  printf 'src/gz feedly_%s %s\n' "$arch" "$url" > "$conf"
+  info "Репозиторий feedly: $url"
+  return 0
+}
+
+stop_rs_if_running() {
+  if [ -x "$TG_WS_PROXY_RS_INIT" ] || [ -x "$TG_WS_PROXY_RS_BIN" ]; then
+    warn "Найден tg-ws-proxy-rs — останавливаем (общий порт 1443)."
+    [ -x "$TG_WS_PROXY_RS_INIT" ] && "$TG_WS_PROXY_RS_INIT" stop 2>/dev/null
+    # снять с автозапуска, не удаляя
+    [ -x "$TG_WS_PROXY_RS_INIT" ] && chmod -x "$TG_WS_PROXY_RS_INIT" 2>/dev/null
+  fi
+}
+
+install_go() {
+  local arch
+  info "installer_tgws_go.sh  v${INSTALLER_VERSION}"
+  info "фичи: ${INSTALLER_FEATURES}"
+  info "Источник: spatiumstas/tg-ws-proxy-go → пакет tg-ws-proxy (feedly)"
+
+  ensure_feedly_repo || return 1
+  stop_rs_if_running
+
+  export PATH="/opt/bin:/opt/sbin:/opt/usr/bin:/bin:/sbin:/usr/bin:/usr/sbin:$PATH"
+  # чужой opkg.lock
+  pgrep -x opkg >/dev/null 2>&1 && kill -9 $(pgrep -x opkg) 2>/dev/null
+  rm -f /opt/tmp/opkg.lock /var/lock/opkg.lock 2>/dev/null
+
+  info "opkg update (feedly)…"
+  if ! opkg update 2>/dev/null; then
+    warn "opkg update с ошибками — пробуем install всё равно."
+  fi
+
+  if is_go_installed; then
+    info "Уже установлено: $(go_version 2>/dev/null || echo tg-ws-proxy)"
+    if confirm_yes "Переустановить/обновить tg-ws-proxy?"; then
+      opkg install --force-reinstall tg-ws-proxy || {
+        error "opkg install tg-ws-proxy не удался."
+        return 1
+      }
+    fi
+  else
+    confirm_yes "Установить tg-ws-proxy (Go) из feedly?" || return 0
+    opkg install tg-ws-proxy || {
+      error "opkg install tg-ws-proxy не удался."
+      warn "Проверьте: opkg update && opkg list | grep tg-ws-proxy"
+      return 1
+    }
+  fi
+
+  if [ -x "$TG_WS_PROXY_INIT" ]; then
+    "$TG_WS_PROXY_INIT" restart 2>/dev/null || "$TG_WS_PROXY_INIT" start 2>/dev/null || true
+  fi
+
+  echo
+  info "Установлено: $(go_version 2>/dev/null || echo ok)"
+  if [ -x "$TG_WS_PROXY_INIT" ]; then
+    "$TG_WS_PROXY_INIT" status 2>/dev/null || true
+  fi
+  printf '%s\n' "  binary: $TG_WS_PROXY_BIN"
+  printf '%s\n' "  init:   $TG_WS_PROXY_INIT"
+  printf '%s\n' "  config: $TG_WS_PROXY_CONF_DIR/"
+  info "Go-версия сама обновляет CF-домены с GitHub (Flowseal) раз в час."
+  return 0
+}
+
+remove_go() {
+  is_go_installed || { warn "tg-ws-proxy не установлен."; return 0; }
+  confirm_no "Удалить tg-ws-proxy (Go)?" || return 0
+  [ -x "$TG_WS_PROXY_INIT" ] && "$TG_WS_PROXY_INIT" stop 2>/dev/null
+  if opkg list-installed 2>/dev/null | grep -q '^tg-ws-proxy '; then
+    opkg remove tg-ws-proxy 2>/dev/null || true
+  fi
+  rm -f "$TG_WS_PROXY_BIN" "$TG_WS_PROXY_INIT" 2>/dev/null
+  info "tg-ws-proxy удалён."
+  if [ -d "$TG_WS_PROXY_CONF_DIR" ]; then
+    if confirm_no "Удалить конфиг и секрет ($TG_WS_PROXY_CONF_DIR)?"; then
+      rm -rf "$TG_WS_PROXY_CONF_DIR"
+      info "Каталог $TG_WS_PROXY_CONF_DIR удалён."
+    else
+      info "Конфиг оставлен в $TG_WS_PROXY_CONF_DIR."
+    fi
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+if ! command -v opkg >/dev/null 2>&1; then
+  error "opkg не найден. Скрипт для Entware (Keenetic)."
+  exit 1
+fi
+
+case "${1:-}" in
+  remove|uninstall) remove_go; exit $? ;;
+  install|"")       install_go; exit $? ;;
+  *)
+    error "Использование: $0 [install|remove]"
+    exit 1
+    ;;
+esac
