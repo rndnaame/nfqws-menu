@@ -10,8 +10,8 @@
 # Вызов из nfqws-menu (п.16 → Go):
 #   run_menu_remote_sh "16" "TG WS Proxy Go" "$TGWS_GO_INSTALL_URL" 2000
 
-INSTALLER_VERSION="1.0.0"
-INSTALLER_FEATURES="feedly-opkg,stop-rs-on-conflict,domain-refresh"
+INSTALLER_VERSION="1.0.1"
+INSTALLER_FEATURES="feedly-opkg,feedly-dedupe,stop-rs-on-conflict,domain-refresh"
 
 # ANSI
 if [ -t 1 ]; then
@@ -87,16 +87,32 @@ EOF
 }
 
 ensure_feedly_repo() {
-  local arch conf="/opt/etc/opkg/feedly.conf" url
+  local arch conf="/opt/etc/opkg/feedly.conf" url name f
   arch=$(feedly_arch) || {
     error "Архитектура не поддерживается feedly (нужны aarch64-3.10 / armv7-3.2 / mips-3.4 / mipsel-3.4)."
     return 1
   }
+  name="feedly_${arch}"
   url="https://spatiumstas.github.io/feedly/${arch}"
   mkdir -p /opt/etc/opkg
-  # один src/gz без дублей
-  printf 'src/gz feedly_%s %s\n' "$arch" "$url" > "$conf"
-  info "Репозиторий feedly: $url"
+  # Единый conf: feedly.conf. Старые feedly_<arch>.conf / дубли src/gz — убрать.
+  for f in /opt/etc/opkg/feedly*.conf /opt/etc/opkg/feedly*.conf.disabled; do
+    [ -f "$f" ] || continue
+    case "$f" in
+      */feedly.conf) continue ;;
+    esac
+    info "Удаляю дубль feedly: $f"
+    rm -f "$f"
+  done
+  # в главном opkg.conf не должно быть второго src/gz с тем же именем
+  if [ -f /opt/etc/opkg.conf ]; then
+    if grep -qE "^[[:space:]]*src/gz[[:space:]]+${name}[[:space:]]" /opt/etc/opkg.conf 2>/dev/null; then
+      sed -i -e "/^[[:space:]]*src\/gz[[:space:]]*${name}[[:space:]]/d" /opt/etc/opkg.conf 2>/dev/null || true
+      info "Убран дубль ${name} из /opt/etc/opkg.conf"
+    fi
+  fi
+  printf 'src/gz %s %s\n' "$name" "$url" > "$conf"
+  info "Репозиторий feedly: $url  →  $conf"
   return 0
 }
 
