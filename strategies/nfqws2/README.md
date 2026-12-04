@@ -12,7 +12,7 @@
 
 - `ISP_INTERFACE="eth3"`, `IPV6_ENABLED=0`, `POLICY_NAME="nfqws"`, `POLICY_EXCLUDE=0` (поправьте интерфейс под свой роутер).
 - `NFQUEUE_NUM=300`, `USER=nobody`, `CONFIG_VERSION=1`.
-- По умолчанию `NFQWS_EXTRA_ARGS="$MODE_ALL"`.
+- По умолчанию `NFQWS_EXTRA_ARGS="$MODE_AUTO"`: общий профиль работает по user.list и автохостлисту auto.list.
 - TCP/UDP-порты из образца, включая **853** (DNS).
 - Три DNS-профиля в `NFQWS_ARGS_CUSTOM` (домены / IP / методы).
 - Lua: `zapret-lib.lua`, `zapret-antidpi.lua`, `zapret-auto.lua` из `strategies/lua/` (официальные библиотеки bol-van/zapret2 v1.0.7, Lua API 6). Для `altorder=1` нужен также `flowseal-compat.lua`.
@@ -98,7 +98,7 @@
 
 1. **`ts`-фулинг за роутером.** Правит TSval; timestamps генерирует клиентская ОС. На Windows по умолчанию выключены — на клиенте: `netsh interface tcp set global timestamps=enabled`. Стратегии с `ts`: `alt`, `alt3`, `alt9`–`alt12`, `exp`, `fake_tls_auto_alt3`, `simple_fake`, `simple_fake_alt2`.
 
-2. **Порядок профилей.** Служба nfqws2-keenetic собирает командную строку с приоритетом CUSTOM. Поэтому Google, Discord-media, DNS и IP-профили вынесены в `NFQWS_ARGS_CUSTOM`. Из‑за `MODE_ALL` область общего профиля шире, чем у исходных BAT с hostlist; IPv6 в комплекте выключен.
+2. **Порядок профилей.** Служба nfqws2-keenetic собирает командную строку с приоритетом CUSTOM. Поэтому Google, Discord-media, DNS и IP-профили вынесены в `NFQWS_ARGS_CUSTOM`. Общий профиль работает по user.list и автохостлисту (`MODE_AUTO` в `NFQWS_EXTRA_ARGS`); IPv6 в комплекте выключен.
 
 3. **Game Filter** выключен. Фрагменты — `game-profiles/*.args`. Диапазон 1024–65535 при включении нужно ставить **после** основных профилей и расширить `TCP_PORTS`/`UDP_PORTS`, иначе CUSTOM «съест» чужой трафик.
 
