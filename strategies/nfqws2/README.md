@@ -12,7 +12,7 @@
 
 - `ISP_INTERFACE="eth3"`, `IPV6_ENABLED=0`, `POLICY_NAME="nfqws"`, `POLICY_EXCLUDE=0` (поправьте интерфейс под свой роутер).
 - `NFQUEUE_NUM=300`, `USER=nobody`, `CONFIG_VERSION=1`.
-- По умолчанию `NFQWS_EXTRA_ARGS="$MODE_ALL"`.
+- По умолчанию `NFQWS_EXTRA_ARGS="$MODE_AUTO"`: общий профиль работает по user.list и автохостлисту auto.list.
 - TCP/UDP-порты из образца, включая **853** (DNS).
 - Три DNS-профиля в `NFQWS_ARGS_CUSTOM` (домены / IP / методы).
 - Lua: `zapret-lib.lua`, `zapret-antidpi.lua`, `zapret-auto.lua` из `strategies/lua/` (официальные библиотеки bol-van/zapret2 v1.0.7, Lua API 6). Для `altorder=1` нужен также `flowseal-compat.lua`.
@@ -35,12 +35,12 @@
 |---|---|---|
 | general.bat | `general.conf` | базовая (см. файл) |
 | general (ALT).bat | `alt.conf` | fake + fakedsplit, ts |
-| general (ALT2).bat | `alt2.conf` | multisplit seqovl=652 pos=2 |
+| general (ALT2).bat | `alt2.conf` | multisplit seqovl=652 pos=3 |
 | general (ALT3).bat | `alt3.conf` | fake + hostfakesplit, ts |
 | general (ALT4).bat | `alt4.conf` | fake + multisplit, badseq +1000 |
 | general (ALT5).bat | `alt5.conf` | syndata + multidisorder |
-| general (ALT6).bat | `alt6.conf` | multisplit seqovl=681 pos=1 |
-| general (ALT7).bat | `alt7.conf` | multisplit pos=2,sniext+1 seqovl=679 |
+| general (ALT6).bat | `alt6.conf` | multisplit seqovl=681 pos=2 |
+| general (ALT7).bat | `alt7.conf` | multisplit pos=3,sniext+1 seqovl=679 |
 | general (ALT8).bat | `alt8.conf` | fake встроенный, badseq +2 |
 | general (ALT9).bat | `alt9.conf` | hostfakesplit, ts+md5sig |
 | general (ALT10).bat | `alt10.conf` | fake 4pda, ts |
@@ -48,8 +48,8 @@
 | general (ALT12).bat | `alt12.conf` | ALT11 + hostfakesplit для google |
 | general (ALT13).bat | `alt13.conf` | fake + hostfakesplit (mail.ru), ts; Google hostfakesplit |
 | general (EXP).bat | `exp.conf` | fake + multisplit seqovl=480 (stun2) |
-| general (FAKE TLS AUTO).bat | `fake_tls_auto.conf` | fake + multidisorder 1,midsld |
-| general (FAKE TLS AUTO ALT).bat | `fake_tls_auto_alt.conf` | fake + fakedsplit pos=1 |
+| general (FAKE TLS AUTO).bat | `fake_tls_auto.conf` | fake + multidisorder_legacy 2,midsld |
+| general (FAKE TLS AUTO ALT).bat | `fake_tls_auto_alt.conf` | fake + fakedsplit pos=2 |
 | general (FAKE TLS AUTO ALT2).bat | `fake_tls_auto_alt2.conf` | fake + multisplit, badseq 10000000 |
 | general (FAKE TLS AUTO ALT3).bat | `fake_tls_auto_alt3.conf` | то же, но ts |
 | general (SIMPLE FAKE).bat | `simple_fake.conf` | fake + Google hostfakesplit, ts |
@@ -98,7 +98,7 @@
 
 1. **`ts`-фулинг за роутером.** Правит TSval; timestamps генерирует клиентская ОС. На Windows по умолчанию выключены — на клиенте: `netsh interface tcp set global timestamps=enabled`. Стратегии с `ts`: `alt`, `alt3`, `alt9`–`alt12`, `exp`, `fake_tls_auto_alt3`, `simple_fake`, `simple_fake_alt2`.
 
-2. **Порядок профилей.** Служба nfqws2-keenetic собирает командную строку с приоритетом CUSTOM. Поэтому Google, Discord-media, DNS и IP-профили вынесены в `NFQWS_ARGS_CUSTOM`. Из‑за `MODE_ALL` область общего профиля шире, чем у исходных BAT с hostlist; IPv6 в комплекте выключен.
+2. **Порядок профилей.** Служба nfqws2-keenetic собирает командную строку с приоритетом CUSTOM. Поэтому Google, Discord-media, DNS и IP-профили вынесены в `NFQWS_ARGS_CUSTOM`. Общий профиль работает по user.list и автохостлисту (`MODE_AUTO` в `NFQWS_EXTRA_ARGS`); IPv6 в комплекте выключен.
 
 3. **Game Filter** выключен. Фрагменты — `game-profiles/*.args`. Диапазон 1024–65535 при включении нужно ставить **после** основных профилей и расширить `TCP_PORTS`/`UDP_PORTS`, иначе CUSTOM «съест» чужой трафик.
 
