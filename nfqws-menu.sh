@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.26"
+SCRIPT_VERSION="0.11.27"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -3753,35 +3753,38 @@ dot_servers_data() {
 10|Google Secondary|8.8.4.4|dns.google|
 11|Quad9 Primary|9.9.9.9|dns.quad9.net|
 12|Quad9 Secondary|149.112.112.112|dns.quad9.net|
-13|CleanBrowsing Sec Filter 1|185.228.168.9|security-filter-dns.cleanbrowsing.org|853
-14|CleanBrowsing Sec Filter 2|185.228.169.9|security-filter-dns2.cleanbrowsing.org|853
-15|OpenDNS Primary|208.67.222.222|dns.opendns.com|
-16|OpenDNS Secondary|208.67.220.220|dns.opendns.com|
-17|AdGuard Default|94.140.14.14|dns.adguard-dns.com|
-18|AdGuard Family|94.140.14.15|family.adguard-dns.com|
-19|ControlD Free|p0.freedns.controld.com|p0.freedns.controld.com|
-20|DNS.SB Primary|185.222.222.222|dot.sb|
-21|DNS.SB Secondary|45.11.45.11|dot.sb|
-22|DNS4EU Protective|protective.joindns4.eu|protective.joindns4.eu|
-23|DNS4EU Unfiltered|unfiltered.joindns4.eu|unfiltered.joindns4.eu|
-24|OpenNameServer ns1|217.160.70.42|ns1.opennameserver.org|
-25|OpenNameServer ns2|213.202.211.221|ns2.opennameserver.org|
-26|OpenNameServer ns3|81.169.136.222|ns3.opennameserver.org|
-27|OpenNameServer ns4|185.181.61.24|ns4.opennameserver.org|
-28|IIJ Japan|public.dns.iij.jp|public.dns.iij.jp|
-29|Alibaba DNS|dns.alidns.com|dns.alidns.com|
-30|DNSPod|dot.pub|dot.pub|
-31|Xbox-DNS|xbox-dns.ru|xbox-dns.ru|
-32|Comss DNS|dns.comss.one|dns.comss.one|
-33|Malw Link|dns.malw.link|dns.malw.link|
-34|NullsProxy|dns.nullsproxy.com|dns.nullsproxy.com|
-35|Cloudflare Gateway|5u35p8m9i7.cloudflare-gateway.com|5u35p8m9i7.cloudflare-gateway.com|
-36|Geo Hide|geohide.ru|geohide.ru|
-37|AstraCat|dns.astracat.network|dns.astracat.network|
-38|Bezmezhau|dns.bezmezhau.com|dns.bezmezhau.com|
-39|DNS-AI|dns.dns-ai.ru|dns.dns-ai.ru|
-40|Mafioznik|dns.mafioznik.xyz|dns.mafioznik.xyz|
-41|Shecan Free|free.shecan.ir|free.shecan.ir|
+13|Quad9 Hostname|dns.quad9.net|dns.quad9.net|
+14|CleanBrowsing Sec Filter 1|185.228.168.9|security-filter-dns.cleanbrowsing.org|853
+15|CleanBrowsing Sec Filter 2|185.228.169.9|security-filter-dns2.cleanbrowsing.org|853
+16|OpenDNS Primary|208.67.222.222|dns.opendns.com|
+17|OpenDNS Secondary|208.67.220.220|dns.opendns.com|
+18|OpenDNS Hostname|dns.opendns.com|dns.opendns.com|
+19|LibreDNS|dot.libredns.gr|dot.libredns.gr|
+20|AdGuard Default|94.140.14.14|dns.adguard-dns.com|
+21|AdGuard Family|94.140.14.15|family.adguard-dns.com|
+22|ControlD Free|p0.freedns.controld.com|p0.freedns.controld.com|
+23|DNS.SB Primary|185.222.222.222|dot.sb|
+24|DNS.SB Secondary|45.11.45.11|dot.sb|
+25|DNS4EU Protective|protective.joindns4.eu|protective.joindns4.eu|
+26|DNS4EU Unfiltered|unfiltered.joindns4.eu|unfiltered.joindns4.eu|
+27|OpenNameServer ns1|217.160.70.42|ns1.opennameserver.org|
+28|OpenNameServer ns2|213.202.211.221|ns2.opennameserver.org|
+29|OpenNameServer ns3|81.169.136.222|ns3.opennameserver.org|
+30|OpenNameServer ns4|185.181.61.24|ns4.opennameserver.org|
+31|IIJ Japan|public.dns.iij.jp|public.dns.iij.jp|
+32|Alibaba DNS|dns.alidns.com|dns.alidns.com|
+33|DNSPod|dot.pub|dot.pub|
+34|Xbox-DNS|xbox-dns.ru|xbox-dns.ru|
+35|Comss DNS|dns.comss.one|dns.comss.one|
+36|Malw Link|dns.malw.link|dns.malw.link|
+37|NullsProxy|dns.nullsproxy.com|dns.nullsproxy.com|
+38|Cloudflare Gateway|5u35p8m9i7.cloudflare-gateway.com|5u35p8m9i7.cloudflare-gateway.com|
+39|Geo Hide|geohide.ru|geohide.ru|
+40|AstraCat|dns.astracat.network|dns.astracat.network|
+41|Bezmezhau|dns.bezmezhau.com|dns.bezmezhau.com|
+42|DNS-AI|dns.dns-ai.ru|dns.dns-ai.ru|
+43|Mafioznik|dns.mafioznik.xyz|dns.mafioznik.xyz|
+44|Shecan Free|free.shecan.ir|free.shecan.ir|
 EOF
 }
 
@@ -3795,30 +3798,31 @@ doh_servers_data() {
 5|Quad9|https://dns.quad9.net/dns-query
 6|CleanBrowsing|https://doh.cleanbrowsing.org/doh/security-filter/
 7|OpenDNS|https://doh.opendns.com/dns-query
-8|AdGuard Default|https://dns.adguard-dns.com/dns-query
-9|AdGuard Family|https://family.adguard-dns.com/dns-query
-10|ControlD Free|https://freedns.controld.com/p0
-11|DNS.SB|https://doh.dns.sb/dns-query
-12|DNS4EU Protective|https://protective.joindns4.eu/dns-query
-13|DNS4EU Unfiltered|https://unfiltered.joindns4.eu/dns-query
-14|OpenNameServer ns1|https://ns1.opennameserver.org/dns-query
-15|OpenNameServer ns2|https://ns2.opennameserver.org/dns-query
-16|OpenNameServer ns3|https://ns3.opennameserver.org/dns-query
-17|OpenNameServer ns4|https://ns4.opennameserver.org/dns-query
-18|IIJ Japan|https://public.dns.iij.jp/dns-query
-19|Alibaba DNS|https://dns.alidns.com/dns-query
-20|DNSPod|https://doh.pub/dns-query
-21|Xbox-DNS|https://xbox-dns.ru/dns-query
-22|Comss DNS|https://dns.comss.one/dns-query
-23|Malw Link|https://dns.malw.link/dns-query
-24|NullsProxy|https://dns.nullsproxy.com/dns-query
-25|Cloudflare Gateway|https://5u35p8m9i7.cloudflare-gateway.com/dns-query
-26|Geo Hide|https://dns.geohide.ru/dns-query
-27|AstraCat|https://dns.astracat.network/dns-query
-28|Bezmezhau|https://dns.bezmezhau.com/dns-query
-29|DNS-AI|https://dns.dns-ai.ru/dns-query
-30|Mafioznik|https://dns.mafioznik.xyz/dns-query
-31|Shecan Free|https://free.shecan.ir/dns-query
+8|LibreDNS|https://doh.libredns.gr/dns-query
+9|AdGuard Default|https://dns.adguard-dns.com/dns-query
+10|AdGuard Family|https://family.adguard-dns.com/dns-query
+11|ControlD Free|https://freedns.controld.com/p0
+12|DNS.SB|https://doh.dns.sb/dns-query
+13|DNS4EU Protective|https://protective.joindns4.eu/dns-query
+14|DNS4EU Unfiltered|https://unfiltered.joindns4.eu/dns-query
+15|OpenNameServer ns1|https://ns1.opennameserver.org/dns-query
+16|OpenNameServer ns2|https://ns2.opennameserver.org/dns-query
+17|OpenNameServer ns3|https://ns3.opennameserver.org/dns-query
+18|OpenNameServer ns4|https://ns4.opennameserver.org/dns-query
+19|IIJ Japan|https://public.dns.iij.jp/dns-query
+20|Alibaba DNS|https://dns.alidns.com/dns-query
+21|DNSPod|https://doh.pub/dns-query
+22|Xbox-DNS|https://xbox-dns.ru/dns-query
+23|Comss DNS|https://dns.comss.one/dns-query
+24|Malw Link|https://dns.malw.link/dns-query
+25|NullsProxy|https://dns.nullsproxy.com/dns-query
+26|Cloudflare Gateway|https://5u35p8m9i7.cloudflare-gateway.com/dns-query
+27|Geo Hide|https://dns.geohide.ru/dns-query
+28|AstraCat|https://dns.astracat.network/dns-query
+29|Bezmezhau|https://dns.bezmezhau.com/dns-query
+30|DNS-AI|https://dns.dns-ai.ru/dns-query
+31|Mafioznik|https://dns.mafioznik.xyz/dns-query
+32|Shecan Free|https://free.shecan.ir/dns-query
 EOF
 }
 
@@ -3839,40 +3843,43 @@ add_dot_menu() {
   printf '%s\n' " ${YELLOW}--- Безопасность & Приватность ---${NC}"
   echo "11) Quad9 Primary (9.9.9.9)"
   echo "12) Quad9 Secondary (149.112.112.112)"
-  echo "13) CleanBrowsing Sec Filter 1 (185.228.168.9)"
-  echo "14) CleanBrowsing Sec Filter 2 (185.228.169.9)"
-  echo "15) OpenDNS Primary (208.67.222.222)"
-  echo "16) OpenDNS Secondary (208.67.220.220)"
-  echo "17) AdGuard Default (94.140.14.14)"
-  echo "18) AdGuard Family (94.140.14.15)"
-  echo "19) ControlD Free (p0.freedns.controld.com)"
-  echo "20) DNS.SB Primary (185.222.222.222)"
-  echo "21) DNS.SB Secondary (45.11.45.11)"
-  echo "22) DNS4EU Protective (protective.joindns4.eu)"
-  echo "23) DNS4EU Unfiltered (unfiltered.joindns4.eu)"
+  echo "13) Quad9 Hostname (dns.quad9.net)"
+  echo "14) CleanBrowsing Sec Filter 1 (185.228.168.9)"
+  echo "15) CleanBrowsing Sec Filter 2 (185.228.169.9)"
+  echo "16) OpenDNS Primary (208.67.222.222)"
+  echo "17) OpenDNS Secondary (208.67.220.220)"
+  echo "18) OpenDNS Hostname (dns.opendns.com)"
+  echo "19) LibreDNS (dot.libredns.gr)"
+  echo "20) AdGuard Default (94.140.14.14)"
+  echo "21) AdGuard Family (94.140.14.15)"
+  echo "22) ControlD Free (p0.freedns.controld.com)"
+  echo "23) DNS.SB Primary (185.222.222.222)"
+  echo "24) DNS.SB Secondary (45.11.45.11)"
+  echo "25) DNS4EU Protective (protective.joindns4.eu)"
+  echo "26) DNS4EU Unfiltered (unfiltered.joindns4.eu)"
   printf '%s\n' " ${YELLOW}--- OpenNameServer ---${NC}"
-  echo "24) OpenNameServer ns1 (217.160.70.42)"
-  echo "25) OpenNameServer ns2 (213.202.211.221)"
-  echo "26) OpenNameServer ns3 (81.169.136.222)"
-  echo "27) OpenNameServer ns4 (185.181.61.24)"
+  echo "27) OpenNameServer ns1 (217.160.70.42)"
+  echo "28) OpenNameServer ns2 (213.202.211.221)"
+  echo "29) OpenNameServer ns3 (81.169.136.222)"
+  echo "30) OpenNameServer ns4 (185.181.61.24)"
   printf '%s\n' " ${YELLOW}--- Япония & Китай ---${NC}"
-  echo "28) IIJ Japan (public.dns.iij.jp)"
-  echo "29) Alibaba DNS (dns.alidns.com)"
-  echo "30) DNSPod (dot.pub)"
+  echo "31) IIJ Japan (public.dns.iij.jp)"
+  echo "32) Alibaba DNS (dns.alidns.com)"
+  echo "33) DNSPod (dot.pub)"
   printf '%s\n' " ${GREEN}--- Proxy-DNS (Обход блокировок) ---${NC}"
-  echo "31) Xbox-DNS (xbox-dns.ru)"
-  echo "32) Comss DNS (dns.comss.one)"
-  echo "33) Malw Link (dns.malw.link)"
-  echo "34) NullsProxy (dns.nullsproxy.com)"
-  echo "35) Cloudflare Gateway (5u35p8m9i7.cloudflare-gateway.com)"
-  echo "36) Geo Hide (geohide.ru)"
-  echo "37) AstraCat (dns.astracat.network)"
-  echo "38) Bezmezhau (dns.bezmezhau.com)"
-  echo "39) DNS-AI (dns.dns-ai.ru)"
-  echo "40) Mafioznik (dns.mafioznik.xyz)"
-  echo "41) Shecan Free (free.shecan.ir)"
+  echo "34) Xbox-DNS (xbox-dns.ru)"
+  echo "35) Comss DNS (dns.comss.one)"
+  echo "36) Malw Link (dns.malw.link)"
+  echo "37) NullsProxy (dns.nullsproxy.com)"
+  echo "38) Cloudflare Gateway (5u35p8m9i7.cloudflare-gateway.com)"
+  echo "39) Geo Hide (geohide.ru)"
+  echo "40) AstraCat (dns.astracat.network)"
+  echo "41) Bezmezhau (dns.bezmezhau.com)"
+  echo "42) DNS-AI (dns.dns-ai.ru)"
+  echo "43) Mafioznik (dns.mafioznik.xyz)"
+  echo "44) Shecan Free (free.shecan.ir)"
   printf '%s\n' " ${YELLOW}--- Свой вариант ---${NC}"
-  echo "42) Ввести вручную (IP / Port / SNI)"
+  echo "45) Ввести вручную (IP / Port / SNI)"
   echo " 0) Отмена"
   printf '%s\n' "${DIM}────────────────────────────────────────────────────────${NC}"
   ask "Выберите варианты: "
@@ -3884,7 +3891,7 @@ add_dot_menu() {
 
   local added_any=0 choice num label ip sni port
   for choice in $(echo "$raw_choices" | tr ',' ' '); do
-    if [ "$choice" = "42" ]; then
+    if [ "$choice" = "45" ]; then
       ask "Введите IP/Хост: "; read -r manual_ip
       ask "Введите Порт (по умолчанию 853, отмена - Enter): "; read -r manual_port
       ask "Введите SNI (отмена - Enter): "; read -r manual_sni
@@ -3919,35 +3926,36 @@ add_doh_menu() {
   echo " 5) Quad9 (https://dns.quad9.net/dns-query)"
   echo " 6) CleanBrowsing (https://doh.cleanbrowsing.org/doh/security-filter/)"
   echo " 7) OpenDNS (https://doh.opendns.com/dns-query)"
-  echo " 8) AdGuard Default (https://dns.adguard-dns.com/dns-query)"
-  echo " 9) AdGuard Family (https://family.adguard-dns.com/dns-query)"
-  echo "10) ControlD Free (https://freedns.controld.com/p0)"
-  echo "11) DNS.SB (https://doh.dns.sb/dns-query)"
-  echo "12) DNS4EU Protective (https://protective.joindns4.eu/dns-query)"
-  echo "13) DNS4EU Unfiltered (https://unfiltered.joindns4.eu/dns-query)"
+  echo " 8) LibreDNS (https://doh.libredns.gr/dns-query)"
+  echo " 9) AdGuard Default (https://dns.adguard-dns.com/dns-query)"
+  echo "10) AdGuard Family (https://family.adguard-dns.com/dns-query)"
+  echo "11) ControlD Free (https://freedns.controld.com/p0)"
+  echo "12) DNS.SB (https://doh.dns.sb/dns-query)"
+  echo "13) DNS4EU Protective (https://protective.joindns4.eu/dns-query)"
+  echo "14) DNS4EU Unfiltered (https://unfiltered.joindns4.eu/dns-query)"
   printf '%s\n' " ${YELLOW}--- OpenNameServer ---${NC}"
-  echo "14) OpenNameServer ns1 (https://ns1.opennameserver.org/dns-query)"
-  echo "15) OpenNameServer ns2 (https://ns2.opennameserver.org/dns-query)"
-  echo "16) OpenNameServer ns3 (https://ns3.opennameserver.org/dns-query)"
-  echo "17) OpenNameServer ns4 (https://ns4.opennameserver.org/dns-query)"
+  echo "15) OpenNameServer ns1 (https://ns1.opennameserver.org/dns-query)"
+  echo "16) OpenNameServer ns2 (https://ns2.opennameserver.org/dns-query)"
+  echo "17) OpenNameServer ns3 (https://ns3.opennameserver.org/dns-query)"
+  echo "18) OpenNameServer ns4 (https://ns4.opennameserver.org/dns-query)"
   printf '%s\n' " ${YELLOW}--- Япония & Китай ---${NC}"
-  echo "18) IIJ Japan (https://public.dns.iij.jp/dns-query)"
-  echo "19) Alibaba DNS (https://dns.alidns.com/dns-query)"
-  echo "20) DNSPod (https://doh.pub/dns-query)"
+  echo "19) IIJ Japan (https://public.dns.iij.jp/dns-query)"
+  echo "20) Alibaba DNS (https://dns.alidns.com/dns-query)"
+  echo "21) DNSPod (https://doh.pub/dns-query)"
   printf '%s\n' " ${GREEN}--- Proxy-DNS (Обход блокировок) ---${NC}"
-  echo "21) Xbox-DNS (https://xbox-dns.ru/dns-query)"
-  echo "22) Comss DNS Keenetic/MikroTik (https://dns.comss.one/dns-query)"
-  echo "23) Malw Link (https://dns.malw.link/dns-query)"
-  echo "24) NullsProxy (https://dns.nullsproxy.com/dns-query)"
-  echo "25) Cloudflare Gateway (https://5u35p8m9i7.cloudflare-gateway.com/dns-query)"
-  echo "26) Geo Hide (https://dns.geohide.ru/dns-query)"
-  echo "27) AstraCat (https://dns.astracat.network/dns-query)"
-  echo "28) Bezmezhau (https://dns.bezmezhau.com/dns-query)"
-  echo "29) DNS-AI (https://dns.dns-ai.ru/dns-query)"
-  echo "30) Mafioznik (https://dns.mafioznik.xyz/dns-query)"
-  echo "31) Shecan Free (https://free.shecan.ir/dns-query)"
+  echo "22) Xbox-DNS (https://xbox-dns.ru/dns-query)"
+  echo "23) Comss DNS Keenetic/MikroTik (https://dns.comss.one/dns-query)"
+  echo "24) Malw Link (https://dns.malw.link/dns-query)"
+  echo "25) NullsProxy (https://dns.nullsproxy.com/dns-query)"
+  echo "26) Cloudflare Gateway (https://5u35p8m9i7.cloudflare-gateway.com/dns-query)"
+  echo "27) Geo Hide (https://dns.geohide.ru/dns-query)"
+  echo "28) AstraCat (https://dns.astracat.network/dns-query)"
+  echo "29) Bezmezhau (https://dns.bezmezhau.com/dns-query)"
+  echo "30) DNS-AI (https://dns.dns-ai.ru/dns-query)"
+  echo "31) Mafioznik (https://dns.mafioznik.xyz/dns-query)"
+  echo "32) Shecan Free (https://free.shecan.ir/dns-query)"
   printf '%s\n' " ${YELLOW}--- Свой вариант ---${NC}"
-  echo "32) Ввести вручную (произвольный URI)"
+  echo "33) Ввести вручную (произвольный URI)"
   echo " 0) Отмена"
   printf '%s\n' "${DIM}────────────────────────────────────────────────────────${NC}"
   ask "Выберите варианты: "
@@ -3959,7 +3967,7 @@ add_doh_menu() {
 
   local added_any=0 choice line uri
   for choice in $(echo "$raw_choices" | tr ',' ' '); do
-    if [ "$choice" = "32" ]; then
+    if [ "$choice" = "33" ]; then
       ask "Введите URI DoH сервера: "; read -r manual_uri
       if [ -n "$manual_uri" ]; then
         apply_doh "$manual_uri" "$domain"
@@ -4798,19 +4806,6 @@ remove_tg_ws_proxy_go() {
       info "Каталог /opt/etc/tg-ws-proxy удалён."
     else
       info "Конфиг оставлен в /opt/etc/tg-ws-proxy."
-    fi
-  fi
-  # feedly добавлен installer_tgws_go — убрать, если больше не нужен
-  if ls /opt/etc/opkg/feedly.conf /opt/etc/opkg/feedly_*.conf >/dev/null 2>&1; then
-    if confirm_yes "Удалить репозиторий feedly (/opt/etc/opkg/feedly*.conf)?"; then
-      rm -f /opt/etc/opkg/feedly.conf /opt/etc/opkg/feedly_*.conf
-      rm -f /opt/var/opkg-lists/feedly_* 2>/dev/null || true
-      if [ -f /opt/etc/opkg.conf ]; then
-        sed -i -e '/^[[:space:]]*src\/gz[[:space:]]*feedly_/d' /opt/etc/opkg.conf 2>/dev/null || true
-      fi
-      info "Репозиторий feedly удалён."
-    else
-      info "Репозиторий feedly оставлен."
     fi
   fi
   return 0

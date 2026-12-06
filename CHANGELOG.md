@@ -1,3 +1,7 @@
+### 0.11.27
+
+- **п.8 DoT/DoH** — LibreDNS (`dot.libredns.gr` / `https://doh.libredns.gr/dns-query`); hostname Quad9 (`dns.quad9.net`) и OpenDNS (`dns.opendns.com`); IP-пресеты Quad9/OpenDNS и DoH были уже
+
 ### 0.11.17
 
 - **п.4 rkn / apply strategy** — `inject_rkn_into_mode_list`: помимо `--hostlist=rkn.list` в `MODE_LIST` добавляет `--hostlist-exclude=rkn.list` в IP-профили CUSTOM (перед `--ipset=…/ipset.list`); идемпотентно при повторном вызове и при восстановлении rkn после смены стратегии
