@@ -18,7 +18,7 @@
 #   sh installer_warpscout.sh
 #   curl -fsSL https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_warpscout.sh | sh
 
-SCRIPT_VERSION="0.3.5"
+SCRIPT_VERSION="0.3.6"
 
 # ANSI (portable для ash/BusyBox)
 RED=$(printf '\033[0;31m')
@@ -1929,7 +1929,12 @@ awg_ensure_free_address() {
 #   best_out  → NODE|ENDPOINT|TUN_PING|LOSS|LOCATION
 #   extra_out → NODE|ENDPOINT|TUN_PING|LOSS|LOCATION|SLASH24  (≤2 разных /24 на ноду)
 # $1=list $2=best_out $3=extra_out
-# Важно: в list сначала основная таблица, best-per-node — в конце.
+#
+# Формат warpscout ≥0.19 (основная таблица):
+#   ENDPOINT  NODE  LOCATION  SEEN AS  ENDPOINT PING  TUNNEL PING  LOSS
+#   162.x.x.x:500  ARN  Stockholm, SE  RU  24ms  28ms  0%
+# Секция "Best endpoint per node" (старые релизы) — опциональна; если нет,
+# best-per-node строится из основной таблицы (loss → tunnel ping).
 awg_parse_list_endpoints() {
   list="$1"
   best_out="$2"
@@ -1950,6 +1955,10 @@ awg_parse_list_endpoints() {
   /^ENDPOINT[[:space:]]/ && /PING/ { if (!in_best) in_main = 1; next }
   /^#/ || /^[[:space:]]*$/ { next }
   /^NODE[[:space:]]/ { next }
+  /^─/ || /^━/ { next }
+  /^sorted by/ { next }
+  /^awg config for/ { in_main = 0; next }
+  /^Full report/ { in_main = 0; next }
 
   in_best {
     node = $1; ep = $2
@@ -1957,10 +1966,10 @@ awg_parse_list_endpoints() {
     tunp = "?"; loss = "?"; loc = ""
     nms = 0
     for (i = 3; i <= NF; i++) {
-      if ($i ~ /ms$/) {
+      if ($i ~ /^[0-9]+ms$/) {
         nms++
         if (nms == 2) tunp = $i
-      } else if ($i ~ /%$/) {
+      } else if ($i ~ /^[0-9]+%$/) {
         loss = $i
         loc = ""
         for (j = i + 2; j <= NF; j++)
@@ -1976,26 +1985,28 @@ awg_parse_list_endpoints() {
     next
   }
 
-  # основную таблицу только копим — фильтр по node_ok в END (best ещё не прочитан)
+  # warpscout 0.19+: ENDPOINT NODE LOCATION… EP_PING TUN_PING LOSS
   in_main {
     ep = $1
-    if (ep !~ /:/) next
-    tunp = "?"; loss = "?"; node = ""; loc = ""
+    if (ep !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+$/) next
+    node = $2
+    if (node == "" || node ~ /:/ || node ~ /^[0-9]/) next
+    tunp = "?"; loss = "?"; loc = ""
     nms = 0
-    for (i = 2; i <= NF; i++) {
-      if ($i ~ /ms$/) {
+    first_ms = 0
+    for (i = 3; i <= NF; i++) {
+      if ($i ~ /^[0-9]+ms$/) {
+        if (first_ms == 0) first_ms = i
         nms++
         if (nms == 2) tunp = $i
-      } else if ($i ~ /%$/) {
+      } else if ($i ~ /^[0-9]+%$/) {
         loss = $i
-        node = $(i + 2)
-        loc = ""
-        for (j = i + 3; j <= NF; j++)
-          loc = (loc == "" ? $j : loc " " $j)
-        break
       }
     }
-    if (node == "") next
+    if (first_ms > 3) {
+      for (j = 3; j < first_ms; j++)
+        loc = (loc == "" ? $j : loc " " $j)
+    }
     s24 = slash24(ep)
     if (s24 == "") next
     lossn = loss; gsub(/[^0-9]/, "", lossn); if (lossn == "") lossn = 100
@@ -2012,6 +2023,28 @@ awg_parse_list_endpoints() {
   }
 
   END {
+    # Нет секции Best → строим best-per-node из основной таблицы
+    if (nb < 1 && cand_n >= 1) {
+      for (i = 1; i <= cand_n; i++) {
+        node = cand_node[i]
+        if (!(node in best_idx) || cand_lossn[i] < cand_lossn[best_idx[node]] || \
+            (cand_lossn[i] == cand_lossn[best_idx[node]] && cand_tunpn[i] < cand_tunpn[best_idx[node]])) {
+          best_idx[node] = i
+        }
+      }
+      for (node in best_idx) {
+        i = best_idx[node]
+        nb++
+        best_node[nb] = node
+        best_ep[nb] = cand_ep[i]
+        best_tun[nb] = cand_tun[i]
+        best_loss[nb] = cand_loss[i]
+        best_loc[nb] = cand_loc[i]
+        taken_ep[cand_ep[i]] = 1
+        node_ok[node] = 1
+      }
+    }
+
     for (i = 1; i <= nb; i++)
       printf "%s|%s|%s|%s|%s\n", best_node[i], best_ep[i], best_tun[i], best_loss[i], best_loc[i] > best_out
     close(best_out)
