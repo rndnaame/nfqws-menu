@@ -35,12 +35,12 @@
 |---|---|---|
 | general.bat | `general.conf` | базовая (см. файл) |
 | general (ALT).bat | `alt.conf` | fake + fakedsplit, ts |
-| general (ALT2).bat | `alt2.conf` | multisplit seqovl=652 pos=3 |
+| general (ALT2).bat | `alt2.conf` | multisplit seqovl=652 pos=2 |
 | general (ALT3).bat | `alt3.conf` | fake + hostfakesplit, ts |
 | general (ALT4).bat | `alt4.conf` | fake + multisplit, badseq +1000 |
 | general (ALT5).bat | `alt5.conf` | syndata + multidisorder |
-| general (ALT6).bat | `alt6.conf` | multisplit seqovl=681 pos=2 |
-| general (ALT7).bat | `alt7.conf` | multisplit pos=3,sniext+1 seqovl=679 |
+| general (ALT6).bat | `alt6.conf` | multisplit seqovl=681 pos=1 |
+| general (ALT7).bat | `alt7.conf` | multisplit pos=2,sniext+1 seqovl=679 |
 | general (ALT8).bat | `alt8.conf` | fake встроенный, badseq +2 |
 | general (ALT9).bat | `alt9.conf` | hostfakesplit, ts+md5sig |
 | general (ALT10).bat | `alt10.conf` | fake 4pda, ts |
@@ -48,8 +48,8 @@
 | general (ALT12).bat | `alt12.conf` | ALT11 + hostfakesplit для google |
 | general (ALT13).bat | `alt13.conf` | fake + hostfakesplit (mail.ru), ts; Google hostfakesplit |
 | general (EXP).bat | `exp.conf` | fake + multisplit seqovl=480 (stun2) |
-| general (FAKE TLS AUTO).bat | `fake_tls_auto.conf` | fake + multidisorder_legacy 2,midsld |
-| general (FAKE TLS AUTO ALT).bat | `fake_tls_auto_alt.conf` | fake + fakedsplit pos=2 |
+| general (FAKE TLS AUTO).bat | `fake_tls_auto.conf` | fake + multidisorder_legacy 1,midsld |
+| general (FAKE TLS AUTO ALT).bat | `fake_tls_auto_alt.conf` | fake + fakedsplit pos=1 |
 | general (FAKE TLS AUTO ALT2).bat | `fake_tls_auto_alt2.conf` | fake + multisplit, badseq 10000000 |
 | general (FAKE TLS AUTO ALT3).bat | `fake_tls_auto_alt3.conf` | то же, но ts |
 | general (SIMPLE FAKE).bat | `simple_fake.conf` | fake + Google hostfakesplit, ts |
