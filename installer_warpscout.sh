@@ -18,7 +18,7 @@
 #   sh installer_warpscout.sh
 #   curl -fsSL https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_warpscout.sh | sh
 
-SCRIPT_VERSION="0.3.6"
+SCRIPT_VERSION="0.3.7"
 
 # ANSI (portable для ash/BusyBox)
 RED=$(printf '\033[0;31m')
@@ -67,8 +67,8 @@ JUNK_FILE="/opt/root/warpscout-junk.env"
 FIND_JUNK_LOG="/opt/root/warpscout-find-junk.log"
 # Официальные релизы (arm64 / mips / mipsle softfloat и др.)
 GITHUB_REPO="vernette/warpscout"
-# fallback, если GitHub API недоступен
-PIN_VERSION="0.18.0"
+# Запасная версия бинарника, если GitHub API недоступен (не версия меню).
+PIN_VERSION="0.19.0"
 WS_VERSION=""
 WS_VERSION_SOURCE=""
 AWG_SETTINGS="/opt/etc/awg-manager/settings.json"
@@ -3665,8 +3665,11 @@ main_menu() {
     echo
     printf '%s\n' "  ${BOLD}Поиск рабочих эндпоинтов Cloudflare WARP${NC}"
     printf '%s\n' "  ${DIM}релизы       github.com/${GITHUB_REPO}${NC}"
-    printf '%s\n' "  ${DIM}pin fallback v${PIN_VERSION}${NC}"
     printf '%s\n' "  ${DIM}bin path     ${BIN}${NC}"
+    # pin — только если API уже пробовали и ушли на запасную версию
+    if [ "$WS_VERSION_SOURCE" = "pin" ]; then
+      printf '%s\n' "  ${YELLOW}API GitHub недоступен → install pin v${PIN_VERSION}${NC}"
+    fi
     echo
     show_status
     echo
