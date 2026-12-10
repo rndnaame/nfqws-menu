@@ -5059,15 +5059,78 @@ is_awg_manager_upx() {
   return 1
 }
 
-# Нужно ли тянуть UPX awg-manager: remote (hoaxisr) новее local.
+# Версия Development build (tag latest у hoaxisr/awg-manager), напр. 2.22.0+r2
+awg_dev_remote_ver() {
+  local json name ver url
+  command -v curl >/dev/null 2>&1 || return 1
+  for url in \
+    "https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/latest" \
+    "https://ghproxy.net/https://api.github.com/repos/hoaxisr/awg-manager/releases/tags/latest"
+  do
+    json=$(curl -fsS -m 12 -H 'Accept: application/vnd.github+json' "$url" 2>/dev/null) || continue
+    name=$(printf '%s' "$json" | grep -oE 'awg-manager_[^"_[:space:]]+_aarch64-3\.10-kn\.ipk' | head -1)
+    [ -z "$name" ] && name=$(printf '%s' "$json" | grep -oE 'awg-manager_[^"_[:space:]]+\.ipk' | head -1)
+    [ -n "$name" ] || continue
+    ver=$(printf '%s' "$name" | sed -e 's/^awg-manager_//' -e 's/_aarch64-3\.10-kn\.ipk$//' -e 's/_mipsel-3\.4-kn\.ipk$//' -e 's/_mips-3\.4-kn\.ipk$//' -e 's/%2[Bb]/+/g')
+    [ -n "$ver" ] || continue
+    printf '%s' "$ver"
+    return 0
+  done
+  return 1
+}
+
+# Сравнение версий awg с учётом +rN (2.22.0+r2 > 2.22.0+r1 > 2.22.0).
+# ver_norm отрезает +r → для Dev-канала нельзя.
+ver_gt_awg() {
+  local a b ab bb ar br
+  a="$1"; b="$2"
+  [ -n "$a" ] && [ -n "$b" ] || return 1
+  [ "$a" = "$b" ] && return 1
+  ab=$(printf '%s' "$a" | sed 's/+.*//')
+  bb=$(printf '%s' "$b" | sed 's/+.*//')
+  if [ "$ab" != "$bb" ]; then
+    ver_gt "$ab" "$bb"
+    return $?
+  fi
+  ar=$(printf '%s' "$a" | sed -n 's/.*+[rR]*\([0-9][0-9]*\).*/\1/p')
+  br=$(printf '%s' "$b" | sed -n 's/.*+[rR]*\([0-9][0-9]*\).*/\1/p')
+  ar=${ar:-0}; br=${br:-0}
+  [ "$ar" -gt "$br" ] 2>/dev/null
+}
+
+# Актуальная remote-версия для канала установленного awg-manager.
+# stable → только stable; Dev (+r) → только Development (tag latest).
+awg_manager_remote_ver() {
+  local cur
+  cur=$(pkg_version "awg-manager" 2>/dev/null || true)
+  case "$cur" in
+    *+*) awg_dev_remote_ver ;;
+    *)   upd_release_tag "hoaxisr/awg-manager" ;;
+  esac
+}
+
+# Нужно ли тянуть UPX awg-manager: remote новее local (по каналу stable/dev).
 awg_manager_upx_needs_update() {
   local cur rem
   cur=$(pkg_version "awg-manager" 2>/dev/null || true)
   [ -n "$cur" ] || return 0
-  rem=$(upd_release_tag "hoaxisr/awg-manager" 2>/dev/null || true)
+  rem=$(awg_manager_remote_ver 2>/dev/null || true)
   [ -n "$rem" ] || return 1
   [ "$cur" = "$rem" ] && return 1
-  ver_gt "$rem" "$cur" 2>/dev/null && return 0
+  case "$cur" in
+    *+*)
+      case "$rem" in
+        *+*) ver_gt_awg "$rem" "$cur" 2>/dev/null && return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *)
+      case "$rem" in
+        *+*) return 1 ;;
+        *) ver_gt "$rem" "$cur" 2>/dev/null && return 0 ;;
+      esac
+      ;;
+  esac
   return 1
 }
 
@@ -5975,7 +6038,7 @@ opkg_upgrade_all() {
     else
       # full/opkg-сборка — обновление через шаг 5 (opkg upgrade)
       if awg_manager_upx_needs_update; then
-        _rem=$(upd_release_tag "hoaxisr/awg-manager" 2>/dev/null || echo "?")
+        _rem=$(awg_manager_remote_ver 2>/dev/null || echo "?")
         info "4/6  awg-manager $awg_ver (full) — на GitHub ${_rem}; обновится через opkg (5/6) или п.11"
       else
         info "4/6  awg-manager $awg_ver (full) — актуален / opkg"
@@ -7599,8 +7662,10 @@ upd_check_bg() {
     [ -n "$ver" ] && printf 'dpi-detector %s\n' "$ver" >> "$tmp"
   fi
   if is_awg_manager_installed; then
-    ver=$(upd_release_tag "hoaxisr/awg-manager" 2>/dev/null) || ver=""
-    [ -n "$ver" ] && printf 'awg-manager %s\n' "$ver" >> "$tmp"
+    # канал: stable → /releases/latest; Dev (+r) → tag latest (Development)
+    ver=$(awg_manager_remote_ver 2>/dev/null) || ver=""
+    [ -n "$ver" ] && printf 'awg-manager %s
+' "$ver" >> "$tmp"
   fi
   # Время проверки пишется всегда: иначе неудачный прогон повторялся бы на
   # каждом входе в меню.
@@ -7770,11 +7835,16 @@ upd_mark() {
   installed=$(upd_local "$1")
   [ -n "$installed" ] || return 0
   [ "$remote" = "$installed" ] && return 0
-  ver_gt "$remote" "$installed" || return 0
+  # awg-manager: учитывать +rN (ver_norm их срезает)
+  if [ "$1" = "awg-manager" ]; then
+    ver_gt_awg "$remote" "$installed" 2>/dev/null || return 0
+  else
+    ver_gt "$remote" "$installed" || return 0
+  fi
   # стрелка + версия на сервере зелёным
   printf '%s%s%s%s' "$UPD_MARK" "$GREEN" "$remote" "$NC"
-  return 0
 }
+
 
 # Подпись к меткам — только если есть обновления; перечисляет пакеты.
 upd_legend() {
