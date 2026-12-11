@@ -12,8 +12,8 @@
 
 # Версия самого установщика (не бинаря tg-ws-proxy-rs). Меняйте при правках
 # этого файла — в логе сразу видно, свежий скрипт или кэш CDN/GitHub.
-INSTALLER_VERSION="1.4.4"
-INSTALLER_FEATURES="cf-first-probe,port-1443-5443-8443,gh-mirror,no-backup,probe-fast,cf-disable-tls-first,auto-remove-on-fail"
+INSTALLER_VERSION="1.4.5"
+INSTALLER_FEATURES="cf-first-probe,port-1443-5443-8443,gh-mirror,no-backup,probe-fast,cf-disable-tls-default,no-auto-remove"
 
 # ANSI (portable для ash/BusyBox)
 if [ -t 1 ]; then
@@ -528,6 +528,22 @@ tg_ws_proxy_rs_install() {
   tg_ws_proxy_rs_prune_backups || true
   tg_ws_proxy_rs_disable_go_init || true
   tg_ws_proxy_rs_ensure_listen_port || true
+  # Рабочий дефолт на РФ-сетях (valnesfjord#188 / ручная проверка):
+  # --default-domains --cf-disable-tls --pinned-upstream cfproxy,ws,tcp
+  # Проба check-listener часто FAIL, а реальный клиент Telegram проходит.
+  tg_ws_proxy_rs_apply_working_defaults || true
+  return 0
+}
+
+# Конфиг, с которым RS реально поднимает CF proxy на сетях с резом TLS.
+TG_WS_PROXY_RS_WORKING_ARGS="--default-domains --cf-disable-tls --pinned-upstream cfproxy,ws,tcp"
+TG_WS_PROXY_RS_WORKING_DC="2:149.154.167.220 4:149.154.167.220"
+
+tg_ws_proxy_rs_apply_working_defaults() {
+  tg_ws_proxy_rs_conf_set EXTRA_ARGS "$TG_WS_PROXY_RS_WORKING_ARGS" || return 1
+  tg_ws_proxy_rs_conf_set DC_IP "$TG_WS_PROXY_RS_WORKING_DC" || true
+  info "Конфиг: $TG_WS_PROXY_RS_WORKING_ARGS"
+  tg_ws_proxy_rs_restart || true
   return 0
 }
 
@@ -905,16 +921,13 @@ menu_tg_ws_proxy_rs() {
       return 0
     fi
     echo
-    warn "Связь не подтвердилась — с этой сети до Telegram пути нет."
-    warn "tg-ws-proxy без рабочего CF/DC/MTProto бесполезен (только память/CPU)."
-    tail -n 6 "$TG_WS_PROXY_RS_LOG" 2>/dev/null | sed 's/^/    /'
-    echo
-    # default Y: при полном FAIL не оставляем «пустой» сервис
-    if confirm_yes "Удалить tg-ws-proxy-rs (бинарь + конфиг)?"; then
-      remove_tg_ws_proxy_rs force
-      return 0
-    fi
-    warn "Оставлен как есть. Ссылка, скорее всего, в Telegram не заработает."
+    # check-listener часто даёт ложный FAIL: домены с GitHub есть, TLS режется,
+    # а plaintext ws://:80 (--cf-disable-tls) у реального клиента проходит
+    # (см. valnesfjord#188, лог CF proxy connected / pool hit).
+    warn "Авто-проба не подтвердила путь (часто ложный FAIL на РФ-сетях)."
+    info "Оставляем рабочий дефолт: --cf-disable-tls + CF-first (как у Go)."
+    tg_ws_proxy_rs_apply_working_defaults
+    warn "Проверьте tg:// ссылку в Telegram. Если не идёт — меню 16 → Go."
   fi
 
   tg_ws_proxy_rs_print_link
