@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.29"
+SCRIPT_VERSION="0.11.30"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -4895,12 +4895,9 @@ KEENLOOM_INSTALL_URL="${KEENLOOM_INSTALL_URL:-https://nikpsov.github.io/keenloom
 
 menu_keenloom() {
   echo
-  printf '%s
-' "${BOLD}Менеджер TURN-туннелей${NC}"
-  printf '%s
-' "(клиент и сервер MRTT 1.5 и qWDTT / WDTT)"
-  printf '%s
-' "для роутеров Netcraze под Entware (KeeneticOS 5.x)"
+  printf '%s\n' "${BOLD}Менеджер TURN-туннелей${NC}"
+  printf '%s\n' "(клиент и сервер MRTT 1.5 и qWDTT / WDTT)"
+  printf '%s\n' "для роутеров Netcraze под Entware (KeeneticOS 5.x)"
   echo
   if ! confirm_yes "Продолжить установку"; then
     info "Отменено."
