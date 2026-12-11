@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.27"
+SCRIPT_VERSION="0.11.28"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1372,6 +1372,7 @@ show_installed() {
       emit_opkg("usque-keenetic",     "usque",  "")
       emit_opkg("firc",               "firc",   "")
       emit_opkg("antiscan",           "",       "ascn")
+      emit_opkg("keenloom",           "keenloom", "")
 
       if ("tg-ws-proxy-rs" in tools) {
         row("tg-ws-proxy-rs", tools["tg-ws-proxy-rs"],
@@ -1403,6 +1404,7 @@ show_installed() {
       skip["nfqws"]=1; skip["nfqws2"]=1; skip["lighttpd"]=1; skip["usque"]=1
       skip["tg-ws-proxy"]=1; skip["tg-ws-proxy-rs"]=1; skip["magitrickle"]=1
       skip["telemt"]=1; skip["telemt-panel"]=1; skip["firc"]=1; skip["ascn"]=1
+      skip["keenloom"]=1
       if (("awg-manager" in opkg) || awgdir) skip["awg-manager"]=1
       for (svc in inits) {
         if (svc in skip) continue
@@ -4888,6 +4890,17 @@ menu_antiscan() {
   refresh_opkg_cache 2>/dev/null || true
 }
 
+# 20. keenloom — менеджер TURN-туннелей MRTT/qWDTT (https://github.com/nikpsov/keenloom)
+KEENLOOM_INSTALL_URL="${KEENLOOM_INSTALL_URL:-https://nikpsov.github.io/keenloom/install.sh}"
+
+menu_keenloom() {
+  if ! run_menu_remote_sh "20" "keenloom" "$KEENLOOM_INSTALL_URL" 800; then
+    error "Установщик keenloom завершился с ошибкой."
+    return 1
+  fi
+  refresh_opkg_cache 2>/dev/null || true
+}
+
 menu_magitrickle() {
   echo
   info "MagiTrickle"
@@ -5375,6 +5388,20 @@ remove_firc() {
   # /opt/etc/opkg/awg_manager.conf общий с awg-manager — не трогаем
 }
 
+remove_keenloom() {
+  if is_installed "keenloom"; then
+    [ -x /opt/etc/init.d/S99keenloom ] && /opt/etc/init.d/S99keenloom stop 2>/dev/null || true
+    opkg remove --autoremove keenloom 2>/dev/null || opkg remove keenloom 2>/dev/null || true
+    info "keenloom удалён (конфиги /opt/etc/keenloom сохранены)."
+    if confirm_no "Удалить также настройки, ядра и feed opkg?"; then
+      rm -rf /opt/etc/keenloom /opt/lib/keenloom /opt/etc/opkg/keenloom.conf 2>/dev/null || true
+      info "  полное удаление выполнено."
+    fi
+  else
+    warn "keenloom не установлен."
+  fi
+}
+
 
 remove_keenkit() {
   if [ -f /opt/keenkit.sh ]; then
@@ -5838,6 +5865,7 @@ menu_remove() {
   is_tg_ws_proxy_go_installed       && items="$items tg-ws-proxy"
   is_installed "usque-keenetic"     && items="$items usque-keenetic"
   is_installed "firc"               && items="$items firc"
+  is_installed "keenloom"           && items="$items keenloom"
   is_installed "magitrickle"        && items="$items magitrickle"
   is_installed "opera-proxy"        && items="$items opera-proxy"
   [ -f /opt/keenkit.sh ]            && items="$items KeenKit"
@@ -5891,6 +5919,7 @@ menu_remove() {
         tg-ws-proxy) remove_tg_ws_proxy_go ;;
         usque-keenetic) remove_usque_keenetic ;;
         firc)          remove_firc ;;
+        keenloom)      remove_keenloom ;;
         magitrickle)   remove_magitrickle ;;
         opera-proxy)   remove_opera_proxy ;;
         KeenKit)       remove_keenkit ;;
@@ -7939,6 +7968,7 @@ run_menu_choice() {
       17) menu_firc || true ;;
       18) menu_warpscout || true ;;
       19) menu_antiscan || true ;;
+      20) menu_keenloom || true ;;
       S|s) menu_service || true ;;
       U|u) opkg_upgrade_all || true ;;
       o|O) menu_opera_hidden || true ;;
@@ -7992,6 +8022,7 @@ main_menu() {
     echo "      17. firc"
     echo "      18. warpscout"
     echo "      19. Antiscan"
+    echo "      20. keenloom"
     echo
     printf '%s\n' "${CYAN}${BOLD}[::]  ${LBL_REMOVE} [${GREEN}S${CYAN}${BOLD}]  |  ${LBL_LANG} [${GREEN}77${CYAN}${BOLD}]${NC}"
     echo "      88. $LBL_88"
@@ -8102,6 +8133,7 @@ resolve_menu_arg() {
     17|firc) printf '%s\n' "17" ;;
     18|warp|warpscout|warps) printf '%s\n' "18" ;;
     19|antiscan|ascn) printf '%s\n' "19" ;;
+    20|keenloom|loom) printf '%s\n' "20" ;;
     s|service) printf '%s\n' "S" ;;
     u|upgrade|opkg-upgrade) printf '%s\n' "U" ;;
     o|opera|opera-proxy) printf '%s\n' "o" ;;
@@ -8138,6 +8170,7 @@ menu_cli_help() {
   echo "  17 firc"
   echo "  18 warp|warpscout"
   echo "  19 antiscan|ascn"
+  echo "  20 keenloom|loom"
   echo "  S  service                service tools"
   echo "  U  u|upgrade              upgrade all packages"
   echo "  77 lang                   interface language"

@@ -1,3 +1,7 @@
+### 0.11.28
+
+- **20. keenloom** — установка TURN-менеджера (nikpsov/keenloom); CLI `menu keenloom` / `menu loom`; удаление в п.88
+
 ### 0.11.27
 
 - **п.8 DoT/DoH** — LibreDNS (`dot.libredns.gr` / `https://doh.libredns.gr/dns-query`); hostname Quad9 (`dns.quad9.net`) и OpenDNS (`dns.opendns.com`); IP-пресеты Quad9/OpenDNS и DoH были уже
