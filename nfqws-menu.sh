@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.31"
+SCRIPT_VERSION="0.11.32"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -3164,30 +3164,55 @@ inject_rkn_into_mode_list() {
   fi
 
   # --- 2) CUSTOM: --hostlist-exclude=.../rkn.list перед --ipset=.../ipset.list ---
+  # Только внутри NFQWS_ARGS_CUSTOM; не трогаем NFQWS_ARGS_IPSET и комментарии.
   # Один exclude на профиль (между --new). Идемпотентно.
   tmp_conf="/tmp/nfqws-rkn-ex-$$.conf"
   awk -v rkn_ex="$exclude_arg" '
-    BEGIN { profile_has_rkn=0 }
+    BEGIN { in_custom=0; profile_has_rkn=0; qopen=0 }
     {
       line=$0
       sub(/\r$/, "", line)
 
-      if (line ~ /(^|[[:space:]])--new([[:space:]]|$)/ || line ~ /^[[:space:]]*NFQWS_ARGS_CUSTOM=/)
-        profile_has_rkn=0
-      if (index(line, rkn_ex) > 0)
-        profile_has_rkn=1
+      # комментарии — без изменений (иначе «голый» exclude рядом с # --ipset)
+      if (line ~ /^[[:space:]]*#/) { print line; next }
 
-      # перед --ipset=/path/ipset.list (не ipset-exclude)
-      if (line ~ /--ipset=\/[^[:space:]"]*\/ipset\.list/ || line ~ /--ipset=\/opt\/etc\/nfqws\/ipset\.list/) {
-        if (line !~ /ipset-exclude/ && line !~ /ipset_exclude/) {
-          if (!profile_has_rkn) {
-            indent=line
-            sub(/[^ \t].*/, "", indent)
-            print indent rkn_ex
-            profile_has_rkn=1
-          }
+      # вход в CUSTOM
+      if (line ~ /^[[:space:]]*NFQWS_ARGS_CUSTOM=/) {
+        in_custom=1
+        profile_has_rkn=0
+        qopen=0
+      }
+
+      # выход: top-level assignment вне CUSTOM (после закрытия кавычек)
+      if (in_custom && qopen==0 && line ~ /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=/ && line !~ /^[[:space:]]*NFQWS_ARGS_CUSTOM=/) {
+        in_custom=0
+      }
+
+      if (in_custom) {
+        # подсчёт кавычек для multiline "..."
+        n = split(line, _a, "\"") - 1
+        for (i = 1; i <= n; i++) qopen = 1 - qopen
+
+        if (line ~ /(^|[[:space:]])--new([[:space:]]|$)/) profile_has_rkn=0
+        if (index(line, rkn_ex) > 0) profile_has_rkn=1
+
+        is_ipset = (line ~ /--ipset=\/[^[:space:]"]*\/ipset\.list/ || line ~ /--ipset=\/opt\/etc\/nfqws\/ipset\.list/)
+        if (is_ipset && line !~ /ipset-exclude/ && line !~ /ipset_exclude/ && !profile_has_rkn) {
+          indent = line
+          sub(/[^ \t].*/, "", indent)
+          if (indent == "") indent = "                   "
+          print indent rkn_ex
+          profile_has_rkn = 1
+        }
+        if (qopen == 0 && line !~ /^[[:space:]]*NFQWS_ARGS_CUSTOM="/) {
+          # кавычка CUSTOM закрыта на этой строке
+          in_custom = 0
+        }
+        if (qopen == 0 && line ~ /^[[:space:]]*NFQWS_ARGS_CUSTOM=".*".*$/) {
+          in_custom = 0
         }
       }
+
       print line
     }
   ' "$conf" > "$tmp_conf"

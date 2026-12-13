@@ -1,3 +1,7 @@
+### 0.11.32
+
+- **inject_rkn_into_mode_list** — exclude только внутри `NFQWS_ARGS_CUSTOM`, не в комментариях и не перед `NFQWS_ARGS_IPSET` (фикс «голых» `--hostlist-exclude=.../rkn.list`)
+
 ### 0.11.31
 
 - **detect_current_strategy** — снова читает `# general (ALT11).bat …`; fallback для `# Flowseal 2.x / NAME`
