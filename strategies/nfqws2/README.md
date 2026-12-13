@@ -1,6 +1,6 @@
-# Flowseal 1.10.4 → nfqws2 (Keenetic / Netcraze / Entware)
+# Flowseal 2.0.0 → nfqws2 (Keenetic / Netcraze / Entware)
 
-Стандартные стратегии из Windows-бандла [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) **1.10.4**, портированные под формат `nfqws2.conf` пакета [nfqws2-keenetic](https://github.com/nfqws/nfqws2-keenetic).
+Стандартные стратегии из Windows-бандла [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) **2.0.0**, портированные под формат `nfqws2.conf` пакета [nfqws2-keenetic](https://github.com/nfqws/nfqws2-keenetic).
 
 Подготовлены [@Nare51](https://github.com/Nare51) с использованием ИИ.
 
@@ -12,7 +12,7 @@
 
 - `ISP_INTERFACE="eth3"`, `IPV6_ENABLED=0`, `POLICY_NAME="nfqws"`, `POLICY_EXCLUDE=0` (поправьте интерфейс под свой роутер).
 - `NFQUEUE_NUM=300`, `USER=nobody`, `CONFIG_VERSION=1`.
-- По умолчанию `NFQWS_EXTRA_ARGS="$MODE_AUTO"`: общий профиль работает по user.list и автохостлисту auto.list.
+- По умолчанию `NFQWS_EXTRA_ARGS="$MODE_ALL"`.
 - TCP/UDP-порты из образца, включая **853** (DNS).
 - Три DNS-профиля в `NFQWS_ARGS_CUSTOM` (домены / IP / методы).
 - Lua: `zapret-lib.lua`, `zapret-antidpi.lua`, `zapret-auto.lua` из `strategies/lua/` (официальные библиотеки bol-van/zapret2 v1.0.7, Lua API 6). Для `altorder=1` нужен также `flowseal-compat.lua`.
@@ -20,7 +20,7 @@
 - **`NFQWS_ARGS_IPSET` пустой** — общая HTTP(S)/QUIC-стратегия не копируется службой автоматически. Исходные IP-профили с собственными списками и методами вынесены в `NFQWS_ARGS_CUSTOM` (в т.ч. 8443, особенности ALT7/EXP).
 - Game Filter **выключен**. Полные игровые фрагменты — в `game-profiles/*.args` (не самостоятельные конфиги; при включении не ставить диапазон 1024–65535 в начало CUSTOM).
 
-Все 22 стратегии и цепочки ~195 профилей сохранены без смягчения repeats / split-pos / seqovl / cutoff / fooling / порядка fake и выбора blobs. Для Discord/game используются blobs из BAT 1.10.4, не произвольные alias.
+Все 22 стратегии и цепочки ~195 профилей сохранены без смягчения repeats / split-pos / seqovl / cutoff / fooling / порядка fake и выбора blobs. Для Discord/game используются blobs из BAT 2.0.0, не произвольные alias.
 
 Особенности отдельных стратегий:
 
@@ -46,9 +46,9 @@
 | general (ALT10).bat | `alt10.conf` | fake 4pda, ts |
 | general (ALT11).bat | `alt11.conf` | fake + multisplit seqovl=664 |
 | general (ALT12).bat | `alt12.conf` | ALT11 + hostfakesplit для google |
-| general (ALT13).bat | `alt13.conf` | fake + hostfakesplit (mail.ru), ts; Google hostfakesplit |
+| general (ALT13).bat | `alt13, alt14.conf` | fake + hostfakesplit (mail.ru), ts; Google hostfakesplit |
 | general (EXP).bat | `exp.conf` | fake + multisplit seqovl=480 (stun2) |
-| general (FAKE TLS AUTO).bat | `fake_tls_auto.conf` | fake + multidisorder_legacy 1,midsld |
+| general (FAKE TLS AUTO).bat | `fake_tls_auto.conf` | fake + multidisorder 1,midsld |
 | general (FAKE TLS AUTO ALT).bat | `fake_tls_auto_alt.conf` | fake + fakedsplit pos=1 |
 | general (FAKE TLS AUTO ALT2).bat | `fake_tls_auto_alt2.conf` | fake + multisplit, badseq 10000000 |
 | general (FAKE TLS AUTO ALT3).bat | `fake_tls_auto_alt3.conf` | то же, но ts |
@@ -98,7 +98,7 @@
 
 1. **`ts`-фулинг за роутером.** Правит TSval; timestamps генерирует клиентская ОС. На Windows по умолчанию выключены — на клиенте: `netsh interface tcp set global timestamps=enabled`. Стратегии с `ts`: `alt`, `alt3`, `alt9`–`alt12`, `exp`, `fake_tls_auto_alt3`, `simple_fake`, `simple_fake_alt2`.
 
-2. **Порядок профилей.** Служба nfqws2-keenetic собирает командную строку с приоритетом CUSTOM. Поэтому Google, Discord-media, DNS и IP-профили вынесены в `NFQWS_ARGS_CUSTOM`. Общий профиль работает по user.list и автохостлисту (`MODE_AUTO` в `NFQWS_EXTRA_ARGS`); IPv6 в комплекте выключен.
+2. **Порядок профилей.** Служба nfqws2-keenetic собирает командную строку с приоритетом CUSTOM. Поэтому Google, Discord-media, DNS и IP-профили вынесены в `NFQWS_ARGS_CUSTOM`. Из‑за `MODE_ALL` область общего профиля шире, чем у исходных BAT с hostlist; IPv6 в комплекте выключен.
 
 3. **Game Filter** выключен. Фрагменты — `game-profiles/*.args`. Диапазон 1024–65535 при включении нужно ставить **после** основных профилей и расширить `TCP_PORTS`/`UDP_PORTS`, иначе CUSTOM «съест» чужой трафик.
 
@@ -116,4 +116,4 @@
 - Ссылки на lists/blobs в конфигах согласованы с файлами репозитория; исходные blobs побайтово из бандла.
 - Четыре Lua-файла собирались под LuaJIT 2.1; нативный `--dry-run` на конкретном Netcraze/сети автором комплекта не гарантировался.
 
-Источники: Flowseal 1.10.4; [bol-van/zapret2 v1.0.7](https://github.com/bol-van/zapret2/releases/tag/v1.0.7); структура переменных службы — [nfqws-keenetic common init](https://github.com/nfqws/nfqws-keenetic/blob/master/etc/init.d/common).
+Источники: Flowseal 2.0.0; [bol-van/zapret2 v1.0.7](https://github.com/bol-van/zapret2/releases/tag/v1.0.7); структура переменных службы — [nfqws-keenetic common init](https://github.com/nfqws/nfqws-keenetic/blob/master/etc/init.d/common).
