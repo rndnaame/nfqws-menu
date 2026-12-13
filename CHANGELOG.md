@@ -1,14 +1,7 @@
-### 0.11.30
+### 0.11.31
 
-- **20. keenloom**: корректный `printf` в баннере подтверждения установки
-
-### 0.11.29
-
-- **20. keenloom**: перед установкой — описание и подтверждение «Продолжить установку [Y/n]»
-
-### 0.11.28
-
-- **20. keenloom** — установка TURN-менеджера (nikpsov/keenloom); CLI `menu keenloom` / `menu loom`; удаление в п.88
+- **detect_current_strategy** — снова читает `# general (ALT11).bat …`; fallback для `# Flowseal 2.x / NAME`
+- **strategies/nfqws2/*.conf** — заголовок `general (NAME).bat -> NFQWS2 / Flowseal 2.0.0` (без Netcraze)
 
 ### 0.11.27
 

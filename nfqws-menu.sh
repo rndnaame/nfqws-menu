@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.30"
+SCRIPT_VERSION="0.11.31"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -2727,13 +2727,23 @@ warn_ts_fooling() {
 # Метка стратегии из комментария: # general (SIMPLE FAKE ALT).bat -> nfqws2
 # Возвращает текст в скобках как есть (для отображения).
 detect_current_strategy() {
-  local conf="$1"
+  local conf="$1" id line
   [ -f "$conf" ] || return 0
-  grep -iE 'general[[:space:]]*\(' "$conf" 2>/dev/null | \
-    sed -n 's/.*(\([^)]*\)).*/\1/p' | head -1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+  # 1) классика: # general (ALT11).bat -> NFQWS2 / Flowseal ...
+  id=$(grep -iE 'general[[:space:]]*\(' "$conf" 2>/dev/null | \
+    sed -n 's/.*(\([^)]*\)).*/\1/p' | head -1 | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  if [ -n "$id" ]; then
+    printf '%s\n' "$id"
+    return 0
+  fi
+  # 2) Flowseal 2.x без general(): # Flowseal 2.0.0 / ALT11 [/ ...]
+  line=$(grep -iE '^[[:space:]]*#[[:space:]]*Flowseal[[:space:]]+[0-9]' "$conf" 2>/dev/null | head -1)
+  if [ -n "$line" ]; then
+    id=$(printf '%s\n' "$line" | sed -n 's|^[[:space:]]*#[^/]*/[[:space:]]*\([^/]*\).*|\1|p' | sed 's/[[:space:]]*$//;s/^[[:space:]]*//')
+    [ -n "$id" ] && printf '%s\n' "$id"
+  fi
 }
 
-# Нормализация для сравнения: "SIMPLE FAKE ALT" / simple_fake_alt → simplefakealt
 strategy_id_norm() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]_-'
 }
