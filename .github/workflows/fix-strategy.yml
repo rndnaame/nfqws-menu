@@ -84,4 +84,6 @@ jobs:
 
           git add strategies/
           git commit -m "fix: strategies — backslashes + ACTIVE_* blobs [skip ci]"
+          # избегаем race с параллельными push (SHA256SUMS bot / ручные коммиты)
+          git pull --rebase origin main
           git push
