@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.34"
+SCRIPT_VERSION="0.11.35"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -2002,7 +2002,7 @@ menu_pick_ipk_version() {
 
 
 menu_install_ipk_direct() {
-  local v1="?" v2="?" vweb="?" base1 base2 baseweb meta choice ver
+  local base1 base2 baseweb choice ver cur1 cur2 curweb
 
   need_arch || return 1
 
@@ -2011,22 +2011,30 @@ menu_install_ipk_direct() {
   base2=$(_opkg_nfqws_pick_base nfqws2 "$ARCH")
   baseweb=$(_opkg_nfqws_pick_base web all)
 
-  info "Запрос крайних версий .ipk (архитектура: $ARCH) ..."
-  meta=$(fetch_ipk_meta "$base1" "nfqws-keenetic" 2>/dev/null) && v1=$(printf '%s\n' "$meta" | head -1 | cut -f1 | tr -d '\r')
-  meta=$(fetch_ipk_meta "$base2" "nfqws2-keenetic" 2>/dev/null) && v2=$(printf '%s\n' "$meta" | head -1 | cut -f1 | tr -d '\r')
-  meta=$(fetch_ipk_meta "$baseweb" "nfqws-keenetic-web" 2>/dev/null) && vweb=$(printf '%s\n' "$meta" | head -1 | cut -f1 | tr -d '\r')
-  [ -z "$v1" ] && v1="?"
-  [ -z "$v2" ] && v2="?"
-  [ -z "$vweb" ] && vweb="?"
-  if [ "$v1" = "?" ] && [ "$v2" = "?" ] && [ "$vweb" = "?" ]; then
-    warn "Не удалось получить версии (nfqws.github.io / sw.ext.io). Проверьте сеть или туннель."
-  fi
+  # Уже установленные версии (без сети). Список релизов — один раз при выборе пакета.
+  cur1=""; cur2=""; curweb=""
+  is_installed "nfqws-keenetic" && cur1=$(pkg_version "nfqws-keenetic" 2>/dev/null)
+  is_installed "nfqws2-keenetic" && cur2=$(pkg_version "nfqws2-keenetic" 2>/dev/null)
+  is_installed "nfqws-keenetic-web" && curweb=$(pkg_version "nfqws-keenetic-web" 2>/dev/null)
 
   echo
   printf '%s\n' "${BOLD}── ${LBL_IPK_TITLE} ──${NC}"
-  printf "  %s1)%s  nfqws-keenetic       %s%s%s\n" "$GREEN" "$NC" "$CYAN" "$v1" "$NC"
-  printf "  %s2)%s  nfqws2-keenetic      %s%s%s\n" "$GREEN" "$NC" "$CYAN" "$v2" "$NC"
-  printf "  %s3)%s  nfqws-keenetic-web   %s%s%s\n" "$GREEN" "$NC" "$CYAN" "$vweb" "$NC"
+  printf '%s\n' "${DIM}  arch: $ARCH · релизы подгрузятся после выбора пакета${NC}"
+  if [ -n "$cur1" ]; then
+    printf "  %s1)%s  nfqws-keenetic       %s(уст. %s)%s\n" "$GREEN" "$NC" "$CYAN" "$cur1" "$NC"
+  else
+    printf "  %s1)%s  nfqws-keenetic\n" "$GREEN" "$NC"
+  fi
+  if [ -n "$cur2" ]; then
+    printf "  %s2)%s  nfqws2-keenetic      %s(уст. %s)%s\n" "$GREEN" "$NC" "$CYAN" "$cur2" "$NC"
+  else
+    printf "  %s2)%s  nfqws2-keenetic\n" "$GREEN" "$NC"
+  fi
+  if [ -n "$curweb" ]; then
+    printf "  %s3)%s  nfqws-keenetic-web   %s(уст. %s)%s\n" "$GREEN" "$NC" "$CYAN" "$curweb" "$NC"
+  else
+    printf "  %s3)%s  nfqws-keenetic-web\n" "$GREEN" "$NC"
+  fi
   printf "  %s0)%s  ${LBL_CANCEL}\n" "$DIM" "$NC"
   ask "${LBL_YOUR_CHOICE} [0]: "
   read_menu choice
@@ -2044,7 +2052,7 @@ menu_install_ipk_direct() {
           return 1
         fi
       fi
-      menu_pick_ipk_version "nfqws-keenetic" "$v1" || return 1
+      menu_pick_ipk_version "nfqws-keenetic" "" || return 1
       ver="$IPK_PICKED_VER"
       install_ipk_from_repo "nfqws-keenetic" "nfqws-keenetic" "$base1" "$ver" || return 1
       ask_web_install
@@ -2062,13 +2070,13 @@ menu_install_ipk_direct() {
           return 1
         fi
       fi
-      menu_pick_ipk_version "nfqws2-keenetic" "$v2" || return 1
+      menu_pick_ipk_version "nfqws2-keenetic" "" || return 1
       ver="$IPK_PICKED_VER"
       install_ipk_from_repo "nfqws2-keenetic" "nfqws2-keenetic" "$base2" "$ver" || return 1
       ask_web_install
       ;;
     3)
-      menu_pick_ipk_version "nfqws-keenetic-web" "$vweb" || return 1
+      menu_pick_ipk_version "nfqws-keenetic-web" "" || return 1
       ver="$IPK_PICKED_VER"
       install_ipk_from_repo "nfqws-keenetic-web" "nfqws-keenetic-web" "$baseweb" "$ver" || return 1
       info "Адрес: http://<IP-роутера>:90"
