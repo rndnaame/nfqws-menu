@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.36"
+SCRIPT_VERSION="0.11.37"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -2022,16 +2022,11 @@ menu_pick_ipk_version() {
 
 
 menu_install_ipk_direct() {
-  local base1 base2 baseweb choice ver cur1 cur2 curweb
+  local base choice ver cur1 cur2 curweb
 
   need_arch || return 1
 
-  # Официальный github.io — основной; sw.ext.io только fallback
-  base1=$(_opkg_nfqws_pick_base nfqws "$ARCH")
-  base2=$(_opkg_nfqws_pick_base nfqws2 "$ARCH")
-  baseweb=$(_opkg_nfqws_pick_base web all)
-
-  # Уже установленные версии (без сети). Список релизов — один раз при выборе пакета.
+  # Без сети: только локальный список. Probe github.io — после выбора пакета+версии.
   cur1=""; cur2=""; curweb=""
   is_installed "nfqws-keenetic" && cur1=$(pkg_version "nfqws-keenetic" 2>/dev/null)
   is_installed "nfqws2-keenetic" && cur2=$(pkg_version "nfqws2-keenetic" 2>/dev/null)
@@ -2039,7 +2034,7 @@ menu_install_ipk_direct() {
 
   echo
   printf '%s\n' "${BOLD}── ${LBL_IPK_TITLE} ──${NC}"
-  printf '%s\n' "${DIM}  arch: $ARCH · релизы подгрузятся после выбора пакета${NC}"
+  printf '%s\n' "${DIM}  arch: $ARCH · источник и релизы — после выбора${NC}"
   if [ -n "$cur1" ]; then
     printf "  %s1)%s  nfqws-keenetic       %s(уст. %s)%s\n" "$GREEN" "$NC" "$CYAN" "$cur1" "$NC"
   else
@@ -2074,7 +2069,8 @@ menu_install_ipk_direct() {
       fi
       menu_pick_ipk_version "nfqws-keenetic" "" || return 1
       ver="$IPK_PICKED_VER"
-      install_ipk_from_repo "nfqws-keenetic" "nfqws-keenetic" "$base1" "$ver" || return 1
+      base=$(_opkg_nfqws_pick_base nfqws "$ARCH")
+      install_ipk_from_repo "nfqws-keenetic" "nfqws-keenetic" "$base" "$ver" || return 1
       ask_web_install
       ;;
     2)
@@ -2092,13 +2088,15 @@ menu_install_ipk_direct() {
       fi
       menu_pick_ipk_version "nfqws2-keenetic" "" || return 1
       ver="$IPK_PICKED_VER"
-      install_ipk_from_repo "nfqws2-keenetic" "nfqws2-keenetic" "$base2" "$ver" || return 1
+      base=$(_opkg_nfqws_pick_base nfqws2 "$ARCH")
+      install_ipk_from_repo "nfqws2-keenetic" "nfqws2-keenetic" "$base" "$ver" || return 1
       ask_web_install
       ;;
     3)
       menu_pick_ipk_version "nfqws-keenetic-web" "" || return 1
       ver="$IPK_PICKED_VER"
-      install_ipk_from_repo "nfqws-keenetic-web" "nfqws-keenetic-web" "$baseweb" "$ver" || return 1
+      base=$(_opkg_nfqws_pick_base web all)
+      install_ipk_from_repo "nfqws-keenetic-web" "nfqws-keenetic-web" "$base" "$ver" || return 1
       info "Адрес: http://<IP-роутера>:90"
       info "Логин/пароль — учётные данные Entware (по умолчанию root / keenetic)"
       ;;
