@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.33"
+SCRIPT_VERSION="0.11.34"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1853,9 +1853,10 @@ install_ipk_from_repo() {
 
 
 # Список последних N релизов (без префикса v), newer first.
-# Источник: GitHub Releases API (+ ghproxy). При сбое — только latest из VERSION.
+# Источник: GitHub Releases API (+ ghproxy). При сбое — только latest.
 fetch_ipk_versions() {
-  local pkg="$1" max="${2:-5}" repo url json tags tag count=0 out=""
+  local pkg="$1" max="${2:-5}" repo url json tag count=0
+  local tmp="/tmp/ipk-vers-$$.txt"
   repo=$(ipk_github_repo "$pkg") || return 1
 
   for url in \
@@ -1864,57 +1865,98 @@ fetch_ipk_versions() {
   do
     json=$(_http_get_stdout "$url" 2>/dev/null) || continue
     [ -n "$json" ] || continue
-    # все tag_name по порядку ответа API (уже newer→older)
-    tags=$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-    [ -n "$tags" ] || continue
-    out=""
+    printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' > "$tmp.raw" 2>/dev/null || true
+    : > "$tmp"
     count=0
-    for tag in $tags; do
+    # читаем без pipe-subshell
+    while IFS= read -r tag || [ -n "$tag" ]; do
       tag=$(printf '%s' "$tag" | sed 's/^v//;s/[[:space:]]//g')
       [ -n "$tag" ] || continue
-      # только похожие на semver (цифры)
       case "$tag" in
         *[!0-9.]*|'') continue ;;
       esac
-      out="${out}${tag}"$'\n'
+      echo "$tag" >> "$tmp"
       count=$((count + 1))
       [ "$count" -ge "$max" ] && break
-    done
+    done < "$tmp.raw"
+    rm -f "$tmp.raw"
     if [ "$count" -gt 0 ]; then
-      printf '%s' "$out"
+      cat "$tmp"
+      rm -f "$tmp"
       return 0
     fi
   done
+  rm -f "$tmp" "$tmp.raw"
   return 1
 }
 
-# Выбор версии из последних 5 (+ ввод вручную). stdout = версия, rc=1 отмена.
-# $1=pkg  $2=latest_hint (может быть ?)
 menu_pick_ipk_version() {
-  local pkg="$1" latest="${2:-}" vers v i=0 choice sel n=0
-  local -a list 2>/dev/null || true
+  local pkg="$1" latest="${2:-}" vers v choice sel n=0 manual_idx
+  local tmp="/tmp/ipk-pick-$$.txt"
+  IPK_PICKED_VER=""
 
   info "Загрузка списка релизов $pkg ..."
   vers=$(fetch_ipk_versions "$pkg" 5 2>/dev/null) || vers=""
 
-  # если API недоступен — хотя бы latest
   if [ -z "$vers" ]; then
     if [ -n "$latest" ] && [ "$latest" != "?" ]; then
       vers="$latest"
       warn "Список релизов недоступен — только крайняя: $latest"
     else
-      error "Не удалось получить список версий $pkg"
-      return 1
+      # запасной список для nfqws2 (типичный откат 1.6.x → 1.5.x)
+      case "$pkg" in
+        nfqws2-keenetic)
+          vers="1.6.1
+1.5.4
+1.5.3
+1.5.2
+1.5.1"
+          warn "API недоступен — встроенный список nfqws2"
+          ;;
+        nfqws-keenetic)
+          vers="2.11.4
+2.11.3
+2.11.2
+2.11.1
+2.10.9"
+          warn "API недоступен — встроенный список nfqws"
+          ;;
+        nfqws-keenetic-web)
+          vers="3.1.4
+3.1.3
+3.1.2
+3.1.1
+3.0.24"
+          warn "API недоступен — встроенный список web"
+          ;;
+        *)
+          error "Не удалось получить список версий $pkg"
+          return 1
+          ;;
+      esac
     fi
   fi
 
-  # гарантируем, что latest есть в списке первым
+  # latest первым, без дублей
+  : > "$tmp"
   if [ -n "$latest" ] && [ "$latest" != "?" ]; then
-    case $'\n'"$vers"$'\n' in
-      *$'\n'"$latest"$'\n'*) ;;
-      *) vers="${latest}"$'\n'"${vers}" ;;
-    esac
+    echo "$latest" >> "$tmp"
   fi
+  printf '%s\n' "$vers" | while read -r v; do
+    [ -n "$v" ] || continue
+    if [ -n "$latest" ] && [ "$v" = "$latest" ]; then
+      continue
+    fi
+    echo "$v"
+  done >> "$tmp"
+
+  # уникальные, max 5
+  vers=$(awk 'NF && !seen[$0]++ {print; if (++n >= 5) exit}' "$tmp")
+  rm -f "$tmp"
+  [ -n "$vers" ] || {
+    error "Пустой список версий $pkg"
+    return 1
+  }
 
   echo
   printf '%s\n' "${BOLD}── $pkg: выбор версии ──${NC}"
@@ -1927,36 +1969,37 @@ menu_pick_ipk_version() {
     else
       printf "  %s%2d)%s  %s\n" "$GREEN" "$n" "$NC" "$v"
     fi
-    # store via eval for ash (no arrays on some)
     eval "IPK_VER_$n=\"\$v\""
-    [ "$n" -ge 5 ] && break
   done
-  printf "  %s%2d)%s  Ввести версию вручную\n" "$GREEN" "$((n + 1))" "$NC"
+  manual_idx=$((n + 1))
+  printf "  %s%2d)%s  Ввести версию вручную\n" "$GREEN" "$manual_idx" "$NC"
   printf "  %s0)%s  ${LBL_CANCEL}\n" "$DIM" "$NC"
   ask "${LBL_YOUR_CHOICE} [1]: "
   read_menu choice
   [ -z "$choice" ] && choice=1
-  case "$choice" in
-    0) info "${LBL_CANCEL}."; return 1 ;;
-    $((n + 1)))
-      ask "Версия (например 1.5.4): "
-      read_menu sel
-      sel=$(printf '%s' "$sel" | sed 's/^v//;s/[[:space:]]//g')
-      [ -n "$sel" ] || { warn "Пустая версия"; return 1; }
-      printf '%s\n' "$sel"
-      return 0
-      ;;
-    *)
-      if [ "$choice" -ge 1 ] 2>/dev/null && [ "$choice" -le "$n" ] 2>/dev/null; then
-        eval "sel=\$IPK_VER_$choice"
-        printf '%s\n' "$sel"
-        return 0
-      fi
-      warn "${LBL_INVALID}"
-      return 1
-      ;;
-  esac
+
+  if [ "$choice" = "0" ]; then
+    info "${LBL_CANCEL}."
+    return 1
+  fi
+  if [ "$choice" = "$manual_idx" ]; then
+    ask "Версия (например 1.5.4): "
+    read_menu sel
+    sel=$(printf '%s' "$sel" | sed 's/^v//;s/[[:space:]]//g')
+    [ -n "$sel" ] || { warn "Пустая версия"; return 1; }
+    IPK_PICKED_VER="$sel"
+    return 0
+  fi
+  if [ "$choice" -ge 1 ] 2>/dev/null && [ "$choice" -le "$n" ] 2>/dev/null; then
+    eval "sel=\$IPK_VER_$choice"
+    [ -n "$sel" ] || { warn "${LBL_INVALID}"; return 1; }
+    IPK_PICKED_VER="$sel"
+    return 0
+  fi
+  warn "${LBL_INVALID}"
+  return 1
 }
+
 
 menu_install_ipk_direct() {
   local v1="?" v2="?" vweb="?" base1 base2 baseweb meta choice ver
@@ -2001,7 +2044,8 @@ menu_install_ipk_direct() {
           return 1
         fi
       fi
-      ver=$(menu_pick_ipk_version "nfqws-keenetic" "$v1") || return 1
+      menu_pick_ipk_version "nfqws-keenetic" "$v1" || return 1
+      ver="$IPK_PICKED_VER"
       install_ipk_from_repo "nfqws-keenetic" "nfqws-keenetic" "$base1" "$ver" || return 1
       ask_web_install
       ;;
@@ -2018,12 +2062,14 @@ menu_install_ipk_direct() {
           return 1
         fi
       fi
-      ver=$(menu_pick_ipk_version "nfqws2-keenetic" "$v2") || return 1
+      menu_pick_ipk_version "nfqws2-keenetic" "$v2" || return 1
+      ver="$IPK_PICKED_VER"
       install_ipk_from_repo "nfqws2-keenetic" "nfqws2-keenetic" "$base2" "$ver" || return 1
       ask_web_install
       ;;
     3)
-      ver=$(menu_pick_ipk_version "nfqws-keenetic-web" "$vweb") || return 1
+      menu_pick_ipk_version "nfqws-keenetic-web" "$vweb" || return 1
+      ver="$IPK_PICKED_VER"
       install_ipk_from_repo "nfqws-keenetic-web" "nfqws-keenetic-web" "$baseweb" "$ver" || return 1
       info "Адрес: http://<IP-роутера>:90"
       info "Логин/пароль — учётные данные Entware (по умолчанию root / keenetic)"
