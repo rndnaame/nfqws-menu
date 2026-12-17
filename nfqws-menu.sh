@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.35"
+SCRIPT_VERSION="0.11.36"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1712,45 +1712,61 @@ extract_ipk_etc() {
 #  стоит другая ver  → opkg install (upgrade 1.3.0→1.3.1)
 #  стоит та же ver   → force-reinstall
 _opkg_install_ipk() {
-  # Как вручную: opkg install /tmp/file.ipk — без лишних --force-*
-  # (force-maintainer/overwrite на Entware ломали распаковку conffiles)
+  # Установка локального .ipk. Даунгрейд — только с --force-downgrade.
   local dest="$1" pkg="$2" new_ver="$3"
-  local cur lowest
+  local cur lowest rc out
 
   refresh_opkg_cache
+  cur=$(pkg_version "$pkg" 2>/dev/null || true)
+  # запасной путь, если кэш status пуст/битый
+  if [ -z "$cur" ]; then
+    cur=$(opkg list-installed "$pkg" 2>/dev/null | sed -n "s/^${pkg} - //p" | head -1)
+  fi
 
-  if ! is_installed "$pkg"; then
+  case "$pkg" in
+    nfqws2-keenetic) stop_nfqws2_hard 2>/dev/null || true ;;
+    nfqws-keenetic)  stop_nfqws1_hard 2>/dev/null || true ;;
+  esac
+
+  if [ -z "$cur" ]; then
     info "Чистая установка $pkg $new_ver"
     opkg install "$dest"
     return $?
   fi
 
-  cur=$(pkg_version "$pkg")
-  if [ -n "$cur" ] && [ -n "$new_ver" ] && [ "$cur" != "$new_ver" ]; then
-    # sort -V: меньшая версия первой → даунгрейд
-    lowest=$(printf '%s\n%s\n' "$cur" "$new_ver" | sort -V | head -1)
-    if [ "$lowest" = "$new_ver" ]; then
-      info "Понижение $pkg: $cur → $new_ver (--force-downgrade)"
-      case "$pkg" in
-        nfqws2-keenetic) stop_nfqws2_hard ;;
-        nfqws-keenetic)  stop_nfqws1_hard ;;
-      esac
-      opkg install --force-downgrade "$dest"
-      return $?
-    fi
-    info "Обновление $pkg: $cur → $new_ver"
-    opkg install "$dest"
+  if [ -n "$new_ver" ] && [ "$cur" = "$new_ver" ]; then
+    info "Та же версия ($cur) — force-reinstall"
+    PKG_UPGRADE=1 opkg install --force-reinstall "$dest"
     return $?
   fi
 
-  # Та же версия: обычный install даст «up to date» и не тронет файлы
-  info "Та же версия ($cur) — force-reinstall"
-  case "$pkg" in
-    nfqws2-keenetic) stop_nfqws2_hard ;;
-    nfqws-keenetic)  stop_nfqws1_hard ;;
-  esac
-  PKG_UPGRADE=1 opkg install --force-reinstall "$dest"
-  return $?
+  # сравнение версий: sort -V если есть, иначе строковое
+  lowest=""
+  if [ -n "$cur" ] && [ -n "$new_ver" ]; then
+    if lowest=$(printf '%s\n%s\n' "$cur" "$new_ver" | sort -V 2>/dev/null | head -1); then
+      :
+    else
+      lowest="$new_ver"
+    fi
+  fi
+
+  if [ -n "$lowest" ] && [ "$lowest" = "$new_ver" ] && [ "$cur" != "$new_ver" ]; then
+    info "Понижение $pkg: $cur → $new_ver (--force-downgrade)"
+    opkg install --force-downgrade "$dest"
+    rc=$?
+  else
+    info "Обновление $pkg: $cur → $new_ver"
+    out=$(opkg install "$dest" 2>&1)
+    rc=$?
+    printf '%s\n' "$out"
+    # opkg отказался даунгрейдить без флага
+    if printf '%s' "$out" | grep -qi 'Not downgrading\|Cannot install'; then
+      warn "opkg отказал в смене версии — повтор с --force-downgrade"
+      opkg install --force-downgrade "$dest"
+      rc=$?
+    fi
+  fi
+  return $rc
 }
 
 install_ipk_from_repo() {
@@ -1856,19 +1872,18 @@ install_ipk_from_repo() {
 # Источник: GitHub Releases API (+ ghproxy). При сбое — только latest.
 fetch_ipk_versions() {
   local pkg="$1" max="${2:-5}" repo url json tag count=0
-  local tmp="/tmp/ipk-vers-$$.txt"
+  local tmp="/tmp/ipk-vers-$$.txt" raw="/tmp/ipk-vers-raw-$$.txt"
   repo=$(ipk_github_repo "$pkg") || return 1
 
   for url in \
-    "https://api.github.com/repos/${repo}/releases?per_page=${max}" \
-    "https://ghproxy.net/https://api.github.com/repos/${repo}/releases?per_page=${max}"
+    "https://api.github.com/repos/${repo}/releases?per_page=15" \
+    "https://ghproxy.net/https://api.github.com/repos/${repo}/releases?per_page=15"
   do
     json=$(_http_get_stdout "$url" 2>/dev/null) || continue
     [ -n "$json" ] || continue
-    printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' > "$tmp.raw" 2>/dev/null || true
+    printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' > "$raw" 2>/dev/null || true
     : > "$tmp"
     count=0
-    # читаем без pipe-subshell
     while IFS= read -r tag || [ -n "$tag" ]; do
       tag=$(printf '%s' "$tag" | sed 's/^v//;s/[[:space:]]//g')
       [ -n "$tag" ] || continue
@@ -1877,16 +1892,20 @@ fetch_ipk_versions() {
       esac
       echo "$tag" >> "$tmp"
       count=$((count + 1))
-      [ "$count" -ge "$max" ] && break
-    done < "$tmp.raw"
-    rm -f "$tmp.raw"
+    done < "$raw"
+    rm -f "$raw"
     if [ "$count" -gt 0 ]; then
-      cat "$tmp"
+      # newer first: sort -rV (BusyBox ok) → head
+      if sort -rV "$tmp" 2>/dev/null | head -n "$max"; then
+        :
+      else
+        head -n "$max" "$tmp"
+      fi
       rm -f "$tmp"
       return 0
     fi
   done
-  rm -f "$tmp" "$tmp.raw"
+  rm -f "$tmp" "$raw"
   return 1
 }
 
@@ -1950,8 +1969,9 @@ menu_pick_ipk_version() {
     echo "$v"
   done >> "$tmp"
 
-  # уникальные, max 5
-  vers=$(awk 'NF && !seen[$0]++ {print; if (++n >= 5) exit}' "$tmp")
+  # уникальные, newer first, max 5
+  vers=$(awk 'NF && !seen[$0]++' "$tmp" | sort -rV 2>/dev/null | head -n 5)
+  [ -n "$vers" ] || vers=$(awk 'NF && !seen[$0]++ {print; if (++n >= 5) exit}' "$tmp")
   rm -f "$tmp"
   [ -n "$vers" ] || {
     error "Пустой список версий $pkg"
