@@ -1,3 +1,9 @@
+### 0.11.33
+
+- **п.1→5 .ipk**: выбор из последних 5 релизов GitHub (+ ручной ввод версии)
+- **downgrade** через `opkg install --force-downgrade` (например 1.6.1 → 1.5.4)
+- скачивание: fallback на `*_all_entware.ipk`, если нет arch-сборки
+
 ### 0.11.32
 
 - **inject_rkn_into_mode_list** — exclude только внутри `NFQWS_ARGS_CUSTOM`, не в комментариях и не перед `NFQWS_ARGS_IPSET` (фикс «голых» `--hostlist-exclude=.../rkn.list`)

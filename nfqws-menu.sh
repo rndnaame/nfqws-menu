@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.32"
+SCRIPT_VERSION="0.11.33"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1715,7 +1715,7 @@ _opkg_install_ipk() {
   # Как вручную: opkg install /tmp/file.ipk — без лишних --force-*
   # (force-maintainer/overwrite на Entware ломали распаковку conffiles)
   local dest="$1" pkg="$2" new_ver="$3"
-  local cur
+  local cur lowest
 
   refresh_opkg_cache
 
@@ -1727,6 +1727,17 @@ _opkg_install_ipk() {
 
   cur=$(pkg_version "$pkg")
   if [ -n "$cur" ] && [ -n "$new_ver" ] && [ "$cur" != "$new_ver" ]; then
+    # sort -V: меньшая версия первой → даунгрейд
+    lowest=$(printf '%s\n%s\n' "$cur" "$new_ver" | sort -V | head -1)
+    if [ "$lowest" = "$new_ver" ]; then
+      info "Понижение $pkg: $cur → $new_ver (--force-downgrade)"
+      case "$pkg" in
+        nfqws2-keenetic) stop_nfqws2_hard ;;
+        nfqws-keenetic)  stop_nfqws1_hard ;;
+      esac
+      opkg install --force-downgrade "$dest"
+      return $?
+    fi
     info "Обновление $pkg: $cur → $new_ver"
     opkg install "$dest"
     return $?
@@ -1779,21 +1790,25 @@ install_ipk_from_repo() {
   CURL_MAX_TIME=90
   WGET_TIMEOUT=90
 
-  # Приоритет: github.com → ghproxy → github.io (с прогрессом)
-  for url in \
-    ${repo:+"https://github.com/${repo}/releases/download/v${ver}/${fn}"} \
-    ${repo:+"https://ghproxy.net/https://github.com/${repo}/releases/download/v${ver}/${fn}"} \
-    "${base}/${fn}" \
-    "https://ghproxy.net/${base}/${fn}"
-  do
-    [ -n "$url" ] || continue
-    printf '%s\n' "${DIM}  ← $url${NC}" >&2
-    if _http_get_file_progress "$url" "$dest" && [ -s "$dest" ]; then
-      info "Скачано ($(( $(wc -c < "$dest" | tr -d ' ') / 1024 )) КБ)"
-      ok=1
-      break
-    fi
-    rm -f "$dest"
+  # Приоритет: github.com → ghproxy → github.io; затем all_entware.ipk (если arch-имя)
+  fn_all="${pkg}_${ver}_all_entware.ipk"
+  for try_fn in "$fn" "$fn_all"; do
+    [ "$try_fn" = "$fn_all" ] && [ "$try_fn" = "$fn" ] && continue
+    for url in \
+      ${repo:+"https://github.com/${repo}/releases/download/v${ver}/${try_fn}"} \
+      ${repo:+"https://ghproxy.net/https://github.com/${repo}/releases/download/v${ver}/${try_fn}"} \
+      "${base}/${try_fn}" \
+      "https://ghproxy.net/${base}/${try_fn}"
+    do
+      [ -n "$url" ] || continue
+      printf '%s\n' "${DIM}  ← $url${NC}" >&2
+      if _http_get_file_progress "$url" "$dest" && [ -s "$dest" ]; then
+        info "Скачано ($(( $(wc -c < "$dest" | tr -d ' ') / 1024 )) КБ) — $try_fn"
+        ok=1
+        break 2
+      fi
+      rm -f "$dest"
+    done
   done
 
   CURL_CONNECT_TIMEOUT="$_c"
@@ -1836,8 +1851,115 @@ install_ipk_from_repo() {
   return 0
 }
 
+
+# Список последних N релизов (без префикса v), newer first.
+# Источник: GitHub Releases API (+ ghproxy). При сбое — только latest из VERSION.
+fetch_ipk_versions() {
+  local pkg="$1" max="${2:-5}" repo url json tags tag count=0 out=""
+  repo=$(ipk_github_repo "$pkg") || return 1
+
+  for url in \
+    "https://api.github.com/repos/${repo}/releases?per_page=${max}" \
+    "https://ghproxy.net/https://api.github.com/repos/${repo}/releases?per_page=${max}"
+  do
+    json=$(_http_get_stdout "$url" 2>/dev/null) || continue
+    [ -n "$json" ] || continue
+    # все tag_name по порядку ответа API (уже newer→older)
+    tags=$(printf '%s\n' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    [ -n "$tags" ] || continue
+    out=""
+    count=0
+    for tag in $tags; do
+      tag=$(printf '%s' "$tag" | sed 's/^v//;s/[[:space:]]//g')
+      [ -n "$tag" ] || continue
+      # только похожие на semver (цифры)
+      case "$tag" in
+        *[!0-9.]*|'') continue ;;
+      esac
+      out="${out}${tag}"$'\n'
+      count=$((count + 1))
+      [ "$count" -ge "$max" ] && break
+    done
+    if [ "$count" -gt 0 ]; then
+      printf '%s' "$out"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Выбор версии из последних 5 (+ ввод вручную). stdout = версия, rc=1 отмена.
+# $1=pkg  $2=latest_hint (может быть ?)
+menu_pick_ipk_version() {
+  local pkg="$1" latest="${2:-}" vers v i=0 choice sel n=0
+  local -a list 2>/dev/null || true
+
+  info "Загрузка списка релизов $pkg ..."
+  vers=$(fetch_ipk_versions "$pkg" 5 2>/dev/null) || vers=""
+
+  # если API недоступен — хотя бы latest
+  if [ -z "$vers" ]; then
+    if [ -n "$latest" ] && [ "$latest" != "?" ]; then
+      vers="$latest"
+      warn "Список релизов недоступен — только крайняя: $latest"
+    else
+      error "Не удалось получить список версий $pkg"
+      return 1
+    fi
+  fi
+
+  # гарантируем, что latest есть в списке первым
+  if [ -n "$latest" ] && [ "$latest" != "?" ]; then
+    case $'\n'"$vers"$'\n' in
+      *$'\n'"$latest"$'\n'*) ;;
+      *) vers="${latest}"$'\n'"${vers}" ;;
+    esac
+  fi
+
+  echo
+  printf '%s\n' "${BOLD}── $pkg: выбор версии ──${NC}"
+  n=0
+  for v in $vers; do
+    [ -n "$v" ] || continue
+    n=$((n + 1))
+    if [ "$n" -eq 1 ]; then
+      printf "  %s%2d)%s  %s%s%s  (latest)\n" "$GREEN" "$n" "$NC" "$CYAN" "$v" "$NC"
+    else
+      printf "  %s%2d)%s  %s\n" "$GREEN" "$n" "$NC" "$v"
+    fi
+    # store via eval for ash (no arrays on some)
+    eval "IPK_VER_$n=\"\$v\""
+    [ "$n" -ge 5 ] && break
+  done
+  printf "  %s%2d)%s  Ввести версию вручную\n" "$GREEN" "$((n + 1))" "$NC"
+  printf "  %s0)%s  ${LBL_CANCEL}\n" "$DIM" "$NC"
+  ask "${LBL_YOUR_CHOICE} [1]: "
+  read_menu choice
+  [ -z "$choice" ] && choice=1
+  case "$choice" in
+    0) info "${LBL_CANCEL}."; return 1 ;;
+    $((n + 1)))
+      ask "Версия (например 1.5.4): "
+      read_menu sel
+      sel=$(printf '%s' "$sel" | sed 's/^v//;s/[[:space:]]//g')
+      [ -n "$sel" ] || { warn "Пустая версия"; return 1; }
+      printf '%s\n' "$sel"
+      return 0
+      ;;
+    *)
+      if [ "$choice" -ge 1 ] 2>/dev/null && [ "$choice" -le "$n" ] 2>/dev/null; then
+        eval "sel=\$IPK_VER_$choice"
+        printf '%s\n' "$sel"
+        return 0
+      fi
+      warn "${LBL_INVALID}"
+      return 1
+      ;;
+  esac
+}
+
 menu_install_ipk_direct() {
-  local v1="?" v2="?" vweb="?" base1 base2 baseweb meta choice
+  local v1="?" v2="?" vweb="?" base1 base2 baseweb meta choice ver
 
   need_arch || return 1
 
@@ -1867,7 +1989,6 @@ menu_install_ipk_direct() {
   read_menu choice
   case "$choice" in
     1)
-      [ "$v1" = "?" ] && { error "Версия nfqws-keenetic неизвестна."; return 1; }
       if is_installed "nfqws2-keenetic"; then
         warn "Обнаружен nfqws2-keenetic. Пакеты конфликтуют — nfqws-keenetic нельзя ставить вместе с nfqws2."
         if confirm_no "Удалить nfqws2-keenetic (и веб-интерфейс) перед установкой nfqws-keenetic?"; then
@@ -1880,11 +2001,11 @@ menu_install_ipk_direct() {
           return 1
         fi
       fi
-      install_ipk_from_repo "nfqws-keenetic" "nfqws-keenetic" "$base1" "$v1" || return 1
+      ver=$(menu_pick_ipk_version "nfqws-keenetic" "$v1") || return 1
+      install_ipk_from_repo "nfqws-keenetic" "nfqws-keenetic" "$base1" "$ver" || return 1
       ask_web_install
       ;;
     2)
-      [ "$v2" = "?" ] && { error "Версия nfqws2-keenetic неизвестна."; return 1; }
       if is_installed "nfqws-keenetic"; then
         warn "Обнаружен nfqws-keenetic. Пакеты конфликтуют — nfqws2 нельзя ставить вместе с nfqws-keenetic."
         if confirm_no "Удалить nfqws-keenetic (и веб-интерфейс) перед установкой nfqws2?"; then
@@ -1897,12 +2018,13 @@ menu_install_ipk_direct() {
           return 1
         fi
       fi
-      install_ipk_from_repo "nfqws2-keenetic" "nfqws2-keenetic" "$base2" "$v2" || return 1
+      ver=$(menu_pick_ipk_version "nfqws2-keenetic" "$v2") || return 1
+      install_ipk_from_repo "nfqws2-keenetic" "nfqws2-keenetic" "$base2" "$ver" || return 1
       ask_web_install
       ;;
     3)
-      [ "$vweb" = "?" ] && { error "Версия nfqws-keenetic-web неизвестна."; return 1; }
-      install_ipk_from_repo "nfqws-keenetic-web" "nfqws-keenetic-web" "$baseweb" "$vweb" || return 1
+      ver=$(menu_pick_ipk_version "nfqws-keenetic-web" "$vweb") || return 1
+      install_ipk_from_repo "nfqws-keenetic-web" "nfqws-keenetic-web" "$baseweb" "$ver" || return 1
       info "Адрес: http://<IP-роутера>:90"
       info "Логин/пароль — учётные данные Entware (по умолчанию root / keenetic)"
       ;;
