@@ -4495,6 +4495,119 @@ menu_dns_manage() {
 # ---------------------------------------------------------------------------
 # 8. Обновление hosts (статические записи ip host через ndmc)
 # ---------------------------------------------------------------------------
+# Проверка: IP всё ещё обслуживает DOMAIN по HTTPS+SNI (не сверка с DNS).
+# Жива: HTTP 2xx/3xx/401/403/404. Мертва: timeout / TLS error / 000.
+# $1=ip $2=domain → 0 жива, 1 мертва. Печатает код в HOSTS_PROBE_CODE.
+hosts_probe_alive() {
+  local ip="$1" domain="$2" code="000"
+  HOSTS_PROBE_CODE="000"
+  case "$ip" in
+    ''|*:*) return 1 ;;
+  esac
+  [ -n "$domain" ] || return 1
+
+  http_client_probe 2>/dev/null || true
+  if [ "${HTTP_CLIENT:-}" = "curl" ] || { command -v curl >/dev/null 2>&1 && curl --version >/dev/null 2>&1; }; then
+    code=$(curl -4 -sS -o /dev/null -w "%{http_code}" \
+      --connect-timeout 3 --max-time 8 \
+      --resolve "${domain}:443:${ip}" \
+      "https://${domain}/" 2>/dev/null) || code="000"
+    HOSTS_PROBE_CODE="$code"
+    case "$code" in
+      2??|3??|401|403|404) return 0 ;;
+      *) return 1 ;;
+    esac
+  fi
+
+  # Без curl — только TCP/443 (слабее)
+  if command -v timeout >/dev/null 2>&1; then
+    if timeout 3 sh -c "exec 3<>/dev/tcp/${ip}/443" 2>/dev/null; then
+      HOSTS_PROBE_CODE="tcp"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# Список ip host с роутера: DOMAIN\tIP
+hosts_router_list() {
+  local out
+  out=$(ndmc_cli "show running-config" 2>/dev/null) || out=""
+  if [ -z "$out" ]; then
+    out=$(ndmc_cli "show run" 2>/dev/null) || out=""
+  fi
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out" | awk '
+    $1 == "ip" && $2 == "host" && NF >= 4 {
+      # ip host DOMAIN IP
+      print $3 "\t" $4
+    }
+  '
+}
+
+# Проверить записи на роутере, удалить мёртвые (HTTPS+SNI).
+hosts_cleanup_dead_router() {
+  local list="/tmp/nfqws-hosts-rt-$$.txt"
+  local dead="/tmp/nfqws-hosts-dead-$$.txt"
+  : > "$list"
+  : > "$dead"
+
+  if ! hosts_router_list > "$list" 2>/dev/null || [ ! -s "$list" ]; then
+    warn "На роутере нет записей ip host."
+    rm -f "$list" "$dead"
+    return 0
+  fi
+
+  echo
+  info "Проверка текущих ip host (HTTPS + SNI, не DNS)..."
+  local domain ip ok=0 bad=0
+  while IFS="$(printf '\t')" read -r domain ip || [ -n "$domain" ]; do
+    [ -z "$domain" ] || [ -z "$ip" ] && continue
+    case "$ip" in *:*) continue ;; esac
+    if hosts_probe_alive "$ip" "$domain"; then
+      ok=$((ok + 1))
+      printf '  %sOK%s  %-40s → %s  (%s)\n' "$GREEN" "$NC" "$domain" "$ip" "$HOSTS_PROBE_CODE"
+    else
+      bad=$((bad + 1))
+      printf '  %sDEAD%s %-40s → %s  (%s)\n' "$RED" "$NC" "$domain" "$ip" "${HOSTS_PROBE_CODE:-000}"
+      printf '%s\t%s\n' "$domain" "$ip" >> "$dead"
+    fi
+  done < "$list"
+
+  info "Живых: $ok, мёртвых: $bad"
+  if [ ! -s "$dead" ]; then
+    info "Удалять нечего."
+    rm -f "$list" "$dead"
+    return 0
+  fi
+
+  if ! confirm_no "Удалить мёртвые записи ($bad шт.)?"; then
+    rm -f "$list" "$dead"
+    return 0
+  fi
+
+  local removed=0 failed=0 cmd
+  while IFS="$(printf '\t')" read -r domain ip || [ -n "$domain" ]; do
+    [ -z "$domain" ] && continue
+    cmd="no ip host $domain"
+    printf '%s\n' "${CYAN}  ndmc -c \"$cmd\"${NC}"
+    if ndmc_cli "$cmd" > /dev/null 2>&1; then
+      removed=$((removed + 1))
+    else
+      warn "  ошибка: $domain"
+      failed=$((failed + 1))
+    fi
+  done < "$dead"
+
+  info "Удалено: $removed, ошибок: $failed"
+  if [ "$removed" -gt 0 ] || [ "$failed" -gt 0 ]; then
+    dns_save_config
+  fi
+  rm -f "$list" "$dead"
+  info "Готово."
+  return 0
+}
+
 menu_update_hosts() {
   if ! command -v ndmc >/dev/null 2>&1; then
     error "ndmc не найден. Функция доступна только на Keenetic/Netcraze OS."
@@ -4538,6 +4651,7 @@ menu_update_hosts() {
   done < "$sec_file"
   local all_num=$i
   printf ' %s) Все\n' "$all_num"
+  printf ' %s77) Проверить и удалить мёртвые на роутере%s\n' "$YELLOW" "$NC"
   printf ' %s88) Удалить записи%s\n' "$RED" "$NC"
   printf ' %s99) Просмотреть записи%s\n' "$YELLOW" "$NC"
   printf ' 0) Отмена\n'
@@ -4549,6 +4663,17 @@ menu_update_hosts() {
     rm -f "$tmp" "$sec_file"
     return 0
   }
+
+  # 77 — проверка + удаление мёртвых ip host на роутере
+  local want_clean=0
+  for c in $(echo "$raw_choices" | tr ',;' '  '); do
+    [ "$c" = "77" ] && want_clean=1 && break
+  done
+  if [ "$want_clean" -eq 1 ]; then
+    rm -f "$tmp" "$sec_file"
+    hosts_cleanup_dead_router
+    return $?
+  fi
 
   # 99 — просмотреть текущие записи ip host на роутере
   local want_view=0
@@ -4707,18 +4832,49 @@ $name"
     return 0
   fi
 
-  # Один IP на домен (последний) — ip host хранит одну запись на имя
+  # Проверка HTTPS+SNI до записи: мёртвые IP не попадают в ip host.
+  # Несколько IP на домен — берём первый живой.
+  local pairs_alive="/tmp/nfqws-hosts-alive-$$.txt"
   local pairs_uniq="/tmp/nfqws-hosts-uniq-$$.txt"
-  awk -F '\t' '{ dom[$2] = $1 } END { for (d in dom) print dom[d] "\t" d }' "$pairs" > "$pairs_uniq"
+  : > "$pairs_alive"
+  echo
+  info "Проверка записей (HTTPS + SNI, не DNS)..."
+  local ip domain alive_n=0 skip_n=0
+  while IFS="$(printf '\t')" read -r ip domain || [ -n "$ip" ]; do
+    [ -z "$ip" ] || [ -z "$domain" ] && continue
+    if hosts_probe_alive "$ip" "$domain"; then
+      alive_n=$((alive_n + 1))
+      printf '  %sOK%s   %s → %s (%s)\n' "$GREEN" "$NC" "$domain" "$ip" "$HOSTS_PROBE_CODE"
+      printf '%s\t%s\n' "$ip" "$domain" >> "$pairs_alive"
+    else
+      skip_n=$((skip_n + 1))
+      printf '  %sSKIP%s %s → %s (%s)\n' "$DIM" "$NC" "$domain" "$ip" "${HOSTS_PROBE_CODE:-000}"
+    fi
+  done < "$pairs"
+
+  if [ ! -s "$pairs_alive" ]; then
+    warn "Нет живых записей для добавления (проверено, пропущено: $skip_n)."
+    rm -f "$tmp" "$sec_file" "$pairs" "$pairs_alive" "$pairs_uniq"
+    return 0
+  fi
+
+  # Один IP на домен (первый живой) — ip host хранит одну запись на имя
+  awk -F '\t' '!seen[$2]++ { print $1 "\t" $2 }' "$pairs_alive" > "$pairs_uniq"
 
   local n_pairs
   n_pairs=$(wc -l < "$pairs_uniq" | tr -d ' ')
+  info "К добавлению: $n_pairs (живых пар: $alive_n, пропущено: $skip_n)"
   if [ "$n_pairs" -gt 64 ]; then
     warn "Keenetic допускает до 64 записей ip host (сейчас $n_pairs). Часть может не добавиться."
   fi
 
+  if ! confirm_yes "Добавить проверенные записи ($n_pairs)?"; then
+    rm -f "$tmp" "$sec_file" "$pairs" "$pairs_alive" "$pairs_uniq"
+    return 0
+  fi
+
   local added=0 failed=0
-  local ip domain cmd
+  local cmd
   while IFS="$(printf '\t')" read -r ip domain || [ -n "$ip" ]; do
     [ -z "$ip" ] || [ -z "$domain" ] && continue
     cmd="ip host $domain $ip"
@@ -4736,7 +4892,7 @@ $name"
     dns_save_config
   fi
 
-  rm -f "$tmp" "$sec_file" "$pairs" "$pairs_uniq"
+  rm -f "$tmp" "$sec_file" "$pairs" "$pairs_alive" "$pairs_uniq"
   info "Готово."
 }
 
