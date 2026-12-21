@@ -18,7 +18,7 @@
 #   sh installer_warpscout.sh
 #   curl -fsSL https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_warpscout.sh | sh
 
-SCRIPT_VERSION="0.3.9"
+SCRIPT_VERSION="0.3.10"
 
 # ANSI (portable для ash/BusyBox)
 RED=$(printf '\033[0;31m')
@@ -1574,34 +1574,16 @@ do_scan() {
           if ! pick_junk_from_tunnel_menu; then
             return 1
           fi
-          # Junk из туннеля: conf от -p awg = AWG 1.5; для 3.1 нужен -p awg31
-          echo
-          printf '%s\n' "${BOLD}Протокол conf (иначе replace → AWG 1.5):${NC}"
+          # Протокол = как в туннеле-источнике (без лишнего вопроса)
           if [ "${AWG31_PRESENT:-0}" = "1" ]; then
-            echo "  ${DIM}в источнике есть поля AWG 3.1${NC}"
-            _pdef=2
+            SCAN_PROTO="awg31"
+            save_awg31_params
+            info "Источник: AWG 3.1 → scan -p awg31"
           else
-            echo "  ${DIM}явных полей 3.1 в JSON нет — для Amnezia 3.1 всё равно нужен awg31${NC}"
-            _pdef=2
+            SCAN_PROTO="awg"
+            clear_awg31_params 2>/dev/null || true
+            info "Источник: AWG 1.5 → scan -p awg"
           fi
-          echo "  1) awg     — классический AWG (1.5)"
-          echo "  2) awg31   — AmneziaWG 3.1 (padding/trailers)  ${GREEN}← рекомендуется${NC}"
-          echo
-          printf '  %sВыбор [%s]:%s ' "$BOLD" "$_pdef" "$NC"
-          _ps2=$(read_choice)
-          echo
-          case "${_ps2:-$_pdef}" in
-            1) SCAN_PROTO="awg"; info "Протокол scan: -p awg (conf = AWG 1.5)" ;;
-            2|"")
-              SCAN_PROTO="awg31"
-              AWG31_PRESENT=1
-              [ -z "$AWG31_PADDING" ] && AWG31_PADDING="16-128"
-              [ -z "$AWG31_RANDOM_TRAILERS" ] && AWG31_RANDOM_TRAILERS="on"
-              save_awg31_params
-              info "Протокол scan: -p awg31 (conf = AWG 3.1)"
-              ;;
-            *) warn "Неверный выбор."; return 1 ;;
-          esac
           ;;
         *) warn "Неверный выбор."; return 1 ;;
       esac
