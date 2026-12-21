@@ -18,7 +18,7 @@
 #   sh installer_warpscout.sh
 #   curl -fsSL https://raw.githubusercontent.com/rndnaame/nfqws-menu/main/installer_warpscout.sh | sh
 
-SCRIPT_VERSION="0.3.7"
+SCRIPT_VERSION="0.3.9"
 
 # ANSI (portable для ash/BusyBox)
 RED=$(printf '\033[0;31m')
@@ -684,6 +684,125 @@ save_junk_params() {
   [ -n "$4" ] && info "  -i1 $(show_i1_brief "$4")"
 }
 
+
+# --- AWG 3.1 (ContentPadding / RandomTrailers / …) ---
+# При scan -p awg conf = «1.5»; -p awg31 пишет поля 3.1 в conf.
+clear_awg31_params() {
+  AWG31_PRESENT=0
+  AWG31_PADDING=""
+  AWG31_REKEY_AFTER=""
+  AWG31_REKEY_TIMEOUT=""
+  AWG31_REJECT_AFTER=""
+  AWG31_KEEPALIVE_TO=""
+  AWG31_MAX_HS=""
+  AWG31_DISABLE_COOKIES=""
+  AWG31_RANDOM_TRAILERS=""
+}
+
+# Из JSON awg-manager / conf-текста
+extract_awg31_from_text() {
+  _b="$1"
+  clear_awg31_params
+  [ -n "$_b" ] || return 1
+  AWG31_PADDING=$(printf '%s' "$_b" | sed -n \
+    's/.*"contentPaddingAddition"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;
+     s/.*"contentPaddingAddition"[[:space:]]*:[[:space:]]*\([0-9][-0-9]*\).*/\1/p;
+     s/.*ContentPaddingAddition[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  AWG31_REKEY_AFTER=$(printf '%s' "$_b" | sed -n \
+    's/.*"rekeyAfterTime"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;
+     s/.*"rekeyAfterTime"[[:space:]]*:[[:space:]]*\([0-9][-0-9]*\).*/\1/p;
+     s/.*RekeyAfterTime[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  AWG31_REKEY_TIMEOUT=$(printf '%s' "$_b" | sed -n \
+    's/.*"rekeyTimeout"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;
+     s/.*"rekeyTimeout"[[:space:]]*:[[:space:]]*\([0-9][-0-9]*\).*/\1/p;
+     s/.*RekeyTimeout[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  AWG31_REJECT_AFTER=$(printf '%s' "$_b" | sed -n \
+    's/.*"rejectAfterTime"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;
+     s/.*"rejectAfterTime"[[:space:]]*:[[:space:]]*\([0-9][-0-9]*\).*/\1/p;
+     s/.*RejectAfterTime[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  AWG31_KEEPALIVE_TO=$(printf '%s' "$_b" | sed -n \
+    's/.*"keepaliveTimeout"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;
+     s/.*"keepaliveTimeout"[[:space:]]*:[[:space:]]*\([0-9][-0-9]*\).*/\1/p;
+     s/.*KeepaliveTimeout[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  AWG31_MAX_HS=$(printf '%s' "$_b" | sed -n \
+    's/.*"maxHandshakeAttempts"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;
+     s/.*"maxHandshakeAttempts"[[:space:]]*:[[:space:]]*\([0-9][-0-9]*\).*/\1/p;
+     s/.*MaxHandshakeAttempts[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -1)
+  # bool flags via grep (portable; avoid nested quotes in case)
+  if printf '%s' "$_b" | grep -qE 'randomTrailers"[[:space:]]*:[[:space:]]*true|RandomTrailers[[:space:]]*=[[:space:]]*on'; then
+    AWG31_RANDOM_TRAILERS=on
+  elif printf '%s' "$_b" | grep -qE 'randomTrailers"[[:space:]]*:[[:space:]]*false|RandomTrailers[[:space:]]*=[[:space:]]*off'; then
+    AWG31_RANDOM_TRAILERS=off
+  fi
+  if printf '%s' "$_b" | grep -qE 'disableCookies"[[:space:]]*:[[:space:]]*true|DisableCookies[[:space:]]*=[[:space:]]*on'; then
+    AWG31_DISABLE_COOKIES=on
+  elif printf '%s' "$_b" | grep -qE 'disableCookies"[[:space:]]*:[[:space:]]*false|DisableCookies[[:space:]]*=[[:space:]]*off'; then
+    AWG31_DISABLE_COOKIES=off
+  fi
+  if printf '%s' "$_b" | grep -qiE 'ContentPadding|contentPadding|RandomTrailers|randomTrailers|RekeyAfterTime|rekeyAfterTime|DisableCookies|disableCookies|awgVersion.*3'; then
+    AWG31_PRESENT=1
+  fi
+  [ "$AWG31_PRESENT" = "1" ]
+}
+
+save_awg31_params() {
+  mkdir -p /opt/root 2>/dev/null || true
+  {
+    printf 'AWG31_PRESENT=%s\n' "${AWG31_PRESENT:-0}"
+    printf 'AWG31_PADDING=%s\n' "${AWG31_PADDING:-}"
+    printf 'AWG31_REKEY_AFTER=%s\n' "${AWG31_REKEY_AFTER:-}"
+    printf 'AWG31_REKEY_TIMEOUT=%s\n' "${AWG31_REKEY_TIMEOUT:-}"
+    printf 'AWG31_REJECT_AFTER=%s\n' "${AWG31_REJECT_AFTER:-}"
+    printf 'AWG31_KEEPALIVE_TO=%s\n' "${AWG31_KEEPALIVE_TO:-}"
+    printf 'AWG31_MAX_HS=%s\n' "${AWG31_MAX_HS:-}"
+    printf 'AWG31_DISABLE_COOKIES=%s\n' "${AWG31_DISABLE_COOKIES:-}"
+    printf 'AWG31_RANDOM_TRAILERS=%s\n' "${AWG31_RANDOM_TRAILERS:-}"
+  } > "/opt/root/warpscout-awg31.env"
+}
+
+load_awg31_params() {
+  clear_awg31_params
+  [ -f /opt/root/warpscout-awg31.env ] || return 1
+  # shellcheck disable=SC1091
+  . /opt/root/warpscout-awg31.env 2>/dev/null || return 1
+  [ "${AWG31_PRESENT:-0}" = "1" ]
+}
+
+# Вставить поля 3.1 в conf перед [Peer], если их ещё нет
+inject_awg31_into_conf() {
+  _cf="$1"
+  [ -f "$_cf" ] || return 1
+  if grep -qiE '^[[:space:]]*ContentPaddingAddition[[:space:]]*=' "$_cf" 2>/dev/null \
+     || grep -qiE '^[[:space:]]*RandomTrailers[[:space:]]*=' "$_cf" 2>/dev/null; then
+    return 0
+  fi
+  # дефолты warpscout -p awg31, если из туннеля ничего не вытащили
+  _pad="${AWG31_PADDING:-16-128}"
+  _rt="${AWG31_RANDOM_TRAILERS:-on}"
+  _tmp="$_cf.awg31"
+  awk -v pad="$_pad" -v rt="$_rt" \
+      -v ra="${AWG31_REKEY_AFTER:-}" -v rto="${AWG31_REKEY_TIMEOUT:-}" \
+      -v rj="${AWG31_REJECT_AFTER:-}" -v ka="${AWG31_KEEPALIVE_TO:-}" \
+      -v mh="${AWG31_MAX_HS:-}" -v dc="${AWG31_DISABLE_COOKIES:-}" '
+    BEGIN { done=0 }
+    /^\[Peer\]/ && !done {
+      if (pad != "") print "ContentPaddingAddition = " pad
+      if (ra  != "") print "RekeyAfterTime = " ra
+      if (rto != "") print "RekeyTimeout = " rto
+      if (rj  != "") print "RejectAfterTime = " rj
+      if (ka  != "") print "KeepaliveTimeout = " ka
+      if (mh  != "") print "MaxHandshakeAttempts = " mh
+      if (dc == "on") print "DisableCookies = on"
+      if (rt == "on") print "RandomTrailers = on"
+      if (rt == "off") print "RandomTrailers = off"
+      done=1
+    }
+    { print }
+  ' "$_cf" > "$_tmp" && mv -f "$_tmp" "$_cf"
+  info "В conf добавлены поля AWG 3.1 (ContentPadding / RandomTrailers…)."
+}
+
+
 # Разобрать лог find-junk → JC JMIN JMAX I1
 parse_find_junk_log() {
   # Лучший Attempt по N/M working; либо Good enough / scan -jc
@@ -1020,6 +1139,10 @@ load_junk_from_tunnel_id() {
   JMAX=$(printf '%s' "$body" | sed -n 's/.*"jmax"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p;s/.*[Jj]max[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)
   I1=$(printf '%s' "$body" | sed -n 's/.*"i1"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;s/.*[Ii]1[[:space:]]*=[[:space:]]*\(.*\)/\1/p' | head -1)
   I1=$(printf '%s' "$I1" | sed 's/\r$//;s/[[:space:]]*$//')
+  extract_awg31_from_text "$body" || true
+  if [ "${AWG31_PRESENT:-0}" = "1" ]; then
+    save_awg31_params
+  fi
   [ -n "$JC" ]
 }
 
@@ -1181,6 +1304,11 @@ do_junk_from_tunnel() {
   fi
 
   save_junk_params "$JC" "$JMIN" "$JMAX" "$I1"
+  extract_awg31_from_text "$body" || true
+  if [ "${AWG31_PRESENT:-0}" = "1" ]; then
+    save_awg31_params
+    info "AWG 3.1 поля из туннеля сохранены."
+  fi
   info "Из «${tname}» ($tid): jc=$JC jmin=${JMIN:-?} jmax=${JMAX:-?}"
   [ -n "$I1" ] && info "i1: ${#I1} символов" || warn "i1 пуст"
   # сразу выбор куда применить (без повторного Y/n)
@@ -1446,6 +1574,34 @@ do_scan() {
           if ! pick_junk_from_tunnel_menu; then
             return 1
           fi
+          # Junk из туннеля: conf от -p awg = AWG 1.5; для 3.1 нужен -p awg31
+          echo
+          printf '%s\n' "${BOLD}Протокол conf (иначе replace → AWG 1.5):${NC}"
+          if [ "${AWG31_PRESENT:-0}" = "1" ]; then
+            echo "  ${DIM}в источнике есть поля AWG 3.1${NC}"
+            _pdef=2
+          else
+            echo "  ${DIM}явных полей 3.1 в JSON нет — для Amnezia 3.1 всё равно нужен awg31${NC}"
+            _pdef=2
+          fi
+          echo "  1) awg     — классический AWG (1.5)"
+          echo "  2) awg31   — AmneziaWG 3.1 (padding/trailers)  ${GREEN}← рекомендуется${NC}"
+          echo
+          printf '  %sВыбор [%s]:%s ' "$BOLD" "$_pdef" "$NC"
+          _ps2=$(read_choice)
+          echo
+          case "${_ps2:-$_pdef}" in
+            1) SCAN_PROTO="awg"; info "Протокол scan: -p awg (conf = AWG 1.5)" ;;
+            2|"")
+              SCAN_PROTO="awg31"
+              AWG31_PRESENT=1
+              [ -z "$AWG31_PADDING" ] && AWG31_PADDING="16-128"
+              [ -z "$AWG31_RANDOM_TRAILERS" ] && AWG31_RANDOM_TRAILERS="on"
+              save_awg31_params
+              info "Протокол scan: -p awg31 (conf = AWG 3.1)"
+              ;;
+            *) warn "Неверный выбор."; return 1 ;;
+          esac
           ;;
         *) warn "Неверный выбор."; return 1 ;;
       esac
@@ -1539,6 +1695,10 @@ do_scan() {
 
   if has_conf; then
     ensure_conf_keenetic_fields "$CONF_OUT" || true
+    if [ "$SCAN_PROTO" = "awg31" ] || [ "${AWG31_PRESENT:-0}" = "1" ]; then
+      load_awg31_params 2>/dev/null || true
+      inject_awg31_into_conf "$CONF_OUT" || true
+    fi
     info "Конфиг лучшего эндпоинта: $CONF_OUT"
     printf '%s\n' "${DIM}--- начало conf ---${NC}"
     head -n 40 "$CONF_OUT" 2>/dev/null || true
@@ -2456,7 +2616,22 @@ awg_apply_via_api_for_ndms() {
   fi
 
   info "Туннель: $_tid · ${_tname:-?}  (NDMS $_ndms)"
-  printf '%s' "${YELLOW}[?]${NC} Заменить conf через API? [Y/n]: "
+
+  # Имя: WARP-<NODE> по выбранному endpoint (FRA → WARP-FRA)
+  _def="WARP-${SELECTED_NODE:-AWG}"
+  printf '%s' "${YELLOW}[?]${NC} Имя туннеля [${_def}] (Enter = ${_def}, «-» = оставить «${_tname:-?}», 0 = отмена): "
+  _newname=$(read_choice)
+  echo
+  case "$_newname" in
+    0) info "Отменено."; return 0 ;;
+    -) _newname="${_tname}" ;;
+    "") _newname="$_def" ;;
+  esac
+  if [ -n "$_newname" ] && [ "$_newname" != "$_tname" ]; then
+    info "Имя: «${_tname}» → «${_newname}»"
+  fi
+
+  printf '%s' "${YELLOW}[?]${NC} Заменить conf «${_newname}» (id=${_tid}) → Endpoint ${SELECTED_EP:-?} [${SELECTED_NODE:-}]? [Y/n]: "
   _ans=$(read_choice)
   echo
   case "$_ans" in n|N|no|NO|нет|Нет) info "Отменено."; return 0 ;; esac
@@ -2468,11 +2643,17 @@ awg_apply_via_api_for_ndms() {
   info "Остановка $_tid..."
   awg_control stop "$_tid" "$_key" "$_base" || true
 
+  # name в JSON — awg-manager обновляет отображаемое имя при replace
+  _name_json=$(printf '%s' "$_newname" | sed 's/\\/\\\\/g;s/"/\\"/g')
   _bodyf="$TMPDIR/awg-replace-ndms.json"
   {
     printf '{"content":"'
     tr -d '\r' < "$_conf" | sed 's/\\/\\\\/g;s/"/\\"/g;s/\t/\\t/g' | awk '{printf "%s\\n",$0}'
-    printf '"}'
+    if [ -n "$_newname" ]; then
+      printf '","name":"%s"}' "$_name_json"
+    else
+      printf '"}'
+    fi
   } > "$_bodyf"
 
   info "POST ${_base}/tunnels/replace?id=${_tid}"
@@ -2487,7 +2668,7 @@ awg_apply_via_api_for_ndms() {
     [ -n "$_resp" ] && printf '%s\n' "$_resp"
     return 1
   fi
-  info "Конфиг $_tid заменён (Endpoint = ${SELECTED_EP:-?})."
+  info "Конфиг $_tid заменён (Endpoint = ${SELECTED_EP:-?}, имя «${_newname}»)."
 
   sleep 1
   info "Запуск $_tid..."
@@ -2901,6 +3082,13 @@ do_apply_system_wg() {
     return 1
   fi
   ensure_conf_keenetic_fields "$conf_use" || true
+  # если conf «1.5», а сохранены/нужны поля 3.1 — дописать перед replace
+  if ! grep -qiE '^[[:space:]]*ContentPaddingAddition[[:space:]]*=' "$conf_use" 2>/dev/null; then
+    load_awg31_params 2>/dev/null || true
+    if [ "${AWG31_PRESENT:-0}" = "1" ]; then
+      inject_awg31_into_conf "$conf_use" || true
+    fi
+  fi
   # синхронизируем основной conf
   cp -f "$conf_use" "$CONF_OUT" 2>/dev/null || true
   info "В conf: Endpoint = $SELECTED_EP"
