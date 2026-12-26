@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.41"
+SCRIPT_VERSION="0.11.42"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1430,6 +1430,8 @@ show_installed() {
       skip["tg-ws-proxy"]=1; skip["tg-ws-proxy-rs"]=1; skip["magitrickle"]=1
       skip["telemt"]=1; skip["telemt-panel"]=1; skip["firc"]=1; skip["ascn"]=1
       skip["keenloom"]=1; skip["xkeen-ui"]=1
+      # init S*nfqws-ui = пакет nfqws2-ui (уже в emit_opkg) — не дублировать без версии
+      skip["nfqws2-ui"]=1; skip["nfqws-ui"]=1
       if (("awg-manager" in opkg) || awgdir) skip["awg-manager"]=1
       n_init = 0
       for (svc in inits) {
@@ -1448,6 +1450,9 @@ show_installed() {
         sver = (svc in opkg) ? opkg[svc] : ""
         if (sver == "" && svc == "crond") {
           sver = ("cron" in opkg) ? opkg["cron"] : (("busybox" in opkg) ? opkg["busybox"] : "")
+        }
+        if (sver == "" && (svc == "nfqws-ui" || svc == "nfqws2-ui")) {
+          sver = ("nfqws2-ui" in opkg) ? opkg["nfqws2-ui"] : (("nfqws-ui" in opkg) ? opkg["nfqws-ui"] : "")
         }
         if (svc == "xkeen") {
           sup = proc_has("xkeen") || proc_has("xray") || proc_has("mihomo")
