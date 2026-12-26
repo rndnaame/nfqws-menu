@@ -115,7 +115,6 @@
 #i.ytimg.com
 142.251.147.6 i.ytimg.com
 #instagram
-# актуальные Meta anycast (проверено HTTPS+SNI 2026-12-18)
 57.144.230.34 instagram.com
 57.144.230.34 www.instagram.com
 57.144.230.192 static.cdninstagram.com

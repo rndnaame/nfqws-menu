@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.40"
+SCRIPT_VERSION="0.11.41"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -5042,12 +5042,16 @@ menu_update_hosts() {
   fi
 
   # Секции = строки, начинающиеся с # (без пустых)
-  awk '/^#/ {
-    name = $0
-    sub(/^#+[ \t]*/, "", name)
-    gsub(/[ \t\r]+$/, "", name)
-    if (name != "") print name
-  }' "$tmp" > "$sec_file"
+  # Секция = "#name" без пробелов (#github, #ntc.party).
+  # Строки "# комментарий с пробелами" — не секции.
+  awk '
+    /^#[A-Za-z0-9._-]+[[:space:]]*$/ {
+      name = $0
+      sub(/^#+/, "", name)
+      gsub(/[[:space:]\r]+$/, "", name)
+      if (name != "") print name
+    }
+  ' "$tmp" > "$sec_file"
 
   if [ ! -s "$sec_file" ]; then
     error "В файле hosts нет секций (комментариев #...)"
@@ -5217,30 +5221,33 @@ $name"
   : > "$pairs"
 
   # Собираем IP\tDOMAIN: только IPv4, валидный домен (Keenetic ip host ≈64 записей)
+  # while read — имена секций могут содержать точки (ntc.party); не for $selected_secs
   local sec
-  for sec in $selected_secs; do
+  while IFS= read -r sec || [ -n "$sec" ]; do
     [ -z "$sec" ] && continue
     info "Секция: #$sec"
     awk -v sec="$sec" '
       BEGIN { insec=0 }
-      /^#/ {
+      # Только заголовки секций без пробелов; "# comment ..." не сбрасывает insec
+      /^#[A-Za-z0-9._-]+[[:space:]]*$/ {
         name = $0
-        sub(/^#+[ \t]*/, "", name)
-        gsub(/[ \t\r]+$/, "", name)
+        sub(/^#+/, "", name)
+        gsub(/[[:space:]\r]+$/, "", name)
         insec = (name == sec) ? 1 : 0
         next
       }
+      /^#/ { next }
       insec && NF >= 2 {
         ip = $1
         domain = $2
-        # IPv6 не поддерживается командой ip host
         if (ip ~ /:/) next
-        # битые/пустые домены (objects..com, .com, my..org)
         if (domain == "" || domain ~ /^\./ || domain ~ /\.\./ || domain !~ /\./) next
         print ip "\t" domain
       }
     ' "$tmp" >> "$pairs"
-  done
+  done <<EOF
+$selected_secs
+EOF
 
   if [ ! -s "$pairs" ]; then
     warn "В выбранных секциях нет валидных записей IPv4 DOMAIN."
