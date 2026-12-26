@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.39"
+SCRIPT_VERSION="0.11.40"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -3029,7 +3029,11 @@ restore_conf_from_backup() {
 # ---------------------------------------------------------------------------
 FORTNITE_IPSET_NAME="ipset_fortnite.list"
 FORTNITE_IPSET_PATH="/opt/etc/nfqws2/lists/ipset_fortnite.list"
-FORTNITE_UDP_PORTS_CONF="5222,5795,6250,9000:10000,15000:15999"
+# iptables multiport: max 15 slots (range a:b = 2). Держим минимум под #5.
+# Основные матч-порты; 5222/5795/6250 — опционально, если есть слоты.
+FORTNITE_UDP_PORTS_CORE="9000:10000,15000:15999"
+FORTNITE_UDP_PORTS_EXTRA="5222,5795,6250"
+FORTNITE_UDP_PORTS_CONF="9000:10000,15000:15999"
 FORTNITE_MARKER="Fortnite_UDP"
 FORTNITE_ACTIVE_GAME_BLOB="/opt/etc/nfqws2/blobs/quic_initial_4pda_to.bin"
 
@@ -3066,35 +3070,127 @@ fortnite_ensure_ipset_file() {
   return 1
 }
 
-# Добавить порты в UDP_PORTS (точные токены через запятую; диапазоны с :)
-fortnite_ensure_udp_ports() {
-  local conf="$1" ports="$FORTNITE_UDP_PORTS_CONF" p line val tok missing="" 
-  line=$(grep -E '^UDP_PORTS=' "$conf" 2>/dev/null | head -1)
-  if [ -z "$line" ]; then
-    printf 'UDP_PORTS=%s\n' "$ports" >> "$conf"
-    info "UDP_PORTS: создано → $ports"
-    return 0
-  fi
-  val=${line#UDP_PORTS=}
-  val=$(printf '%s' "$val" | tr -d '"' | tr -d "'")
-  IFS=',' 
-  for p in $ports; do
+# Слоты xt_multiport: одиночный порт=1, диапазон a:b=2. Лимит ядра — 15.
+fortnite_multiport_slots() {
+  local list="$1" p slots=0
+  list=$(printf '%s' "$list" | tr -d '"' | tr -d "'")
+  IFS=','
+  for p in $list; do
     p=$(printf '%s' "$p" | tr -d ' ')
     [ -n "$p" ] || continue
-    if ! printf ',%s,' "$val" | grep -qF ",${p},"; then
-      if [ -z "$val" ]; then val="$p"; else val="${val},${p}"; fi
+    case "$p" in
+      *:*) slots=$((slots + 2)) ;;
+      *)   slots=$((slots + 1)) ;;
+    esac
+  done
+  unset IFS
+  printf '%s' "$slots"
+}
+
+fortnite_get_udp_ports() {
+  local conf="$1" line val
+  line=$(grep -E '^UDP_PORTS=' "$conf" 2>/dev/null | head -1)
+  [ -n "$line" ] || { printf ''; return 0; }
+  val=${line#UDP_PORTS=}
+  printf '%s' "$val" | tr -d '"' | tr -d "'"
+}
+
+fortnite_set_udp_ports() {
+  local conf="$1" val="$2"
+  if grep -qE '^UDP_PORTS=' "$conf" 2>/dev/null; then
+    sed -i "s|^UDP_PORTS=.*|UDP_PORTS=${val}|" "$conf"
+  else
+    printf 'UDP_PORTS=%s\n' "$val" >> "$conf"
+  fi
+}
+
+# Убрать токены Fortnite из UDP_PORTS (core+extra)
+fortnite_strip_udp_ports() {
+  local conf="$1" val new="" p keep
+  val=$(fortnite_get_udp_ports "$conf")
+  [ -n "$val" ] || return 0
+  IFS=','
+  for p in $val; do
+    p=$(printf '%s' "$p" | tr -d ' ')
+    [ -n "$p" ] || continue
+    keep=1
+    case ",${FORTNITE_UDP_PORTS_CORE},${FORTNITE_UDP_PORTS_EXTRA}," in
+      *",${p},"*) keep=0 ;;
+    esac
+    [ "$keep" -eq 1 ] || continue
+    if [ -z "$new" ]; then new="$p"; else new="${new},${p}"; fi
+  done
+  unset IFS
+  fortnite_set_udp_ports "$conf" "$new"
+  info "UDP_PORTS: порты Fortnite сняты → ${new:-<пусто>}"
+}
+
+# Добавить порты Fortnite с учётом лимита multiport=15 (иначе iptables: too many ports)
+fortnite_ensure_udp_ports() {
+  local conf="$1" val slots room p missing="" skipped=""
+  local max=15
+  val=$(fortnite_get_udp_ports "$conf")
+  # сначала убрать старые fortnite-токены (чтобы не дублировать и пересчитать)
+  if [ -n "$val" ]; then
+    local cleaned="" keep
+    IFS=','
+    for p in $val; do
+      p=$(printf '%s' "$p" | tr -d ' ')
+      [ -n "$p" ] || continue
+      keep=1
+      case ",${FORTNITE_UDP_PORTS_CORE},${FORTNITE_UDP_PORTS_EXTRA}," in
+        *",${p},"*) keep=0 ;;
+      esac
+      [ "$keep" -eq 1 ] || continue
+      if [ -z "$cleaned" ]; then cleaned="$p"; else cleaned="${cleaned},${p}"; fi
+    done
+    unset IFS
+    val="$cleaned"
+  fi
+  slots=$(fortnite_multiport_slots "$val")
+  room=$((max - slots))
+  if [ "$room" -lt 4 ]; then
+    error "UDP_PORTS уже занимает $slots/$max слотов multiport — нет места даже для 9000:10000,15000:15999 (нужно 4)."
+    error "Освободите порты в UDP_PORTS вручную или смените стратегию, затем снова 90→1."
+    fortnite_set_udp_ports "$conf" "$val"
+    return 1
+  fi
+  # core всегда
+  IFS=','
+  for p in $FORTNITE_UDP_PORTS_CORE; do
+    p=$(printf '%s' "$p" | tr -d ' ')
+    [ -n "$p" ] || continue
+    if [ -z "$val" ]; then val="$p"; else val="${val},${p}"; fi
+    missing="${missing} ${p}"
+  done
+  unset IFS
+  slots=$(fortnite_multiport_slots "$val")
+  room=$((max - slots))
+  # extra — только если влезает
+  IFS=','
+  for p in $FORTNITE_UDP_PORTS_EXTRA; do
+    p=$(printf '%s' "$p" | tr -d ' ')
+    [ -n "$p" ] || continue
+    case "$p" in *:*) need=2 ;; *) need=1 ;; esac
+    if [ "$room" -ge "$need" ]; then
+      val="${val},${p}"
       missing="${missing} ${p}"
+      room=$((room - need))
+    else
+      skipped="${skipped} ${p}"
     fi
   done
   unset IFS
-  if [ -n "$missing" ]; then
-    sed -i "s|^UDP_PORTS=.*|UDP_PORTS=${val}|" "$conf"
-    info "UDP_PORTS: добавлены Fortnite:${missing}"
-    info "UDP_PORTS → $val"
-  else
-    info "UDP_PORTS: все порты Fortnite уже есть"
+  fortnite_set_udp_ports "$conf" "$val"
+  FORTNITE_UDP_PORTS_CONF=$(printf '%s' "$missing" | sed 's/^ //;s/ /,/g')
+  info "UDP_PORTS: Fortnite добавлены:${missing} (слотов $(fortnite_multiport_slots "$val")/$max)"
+  info "UDP_PORTS → $val"
+  if [ -n "$skipped" ]; then
+    warn "Не влезли в multiport (лимит 15):${skipped} — для #5 обычно хватает 9000:10000 и 15000:15999"
   fi
+  return 0
 }
+
 
 # Зарегистрировать blob ACTIVE_GAME в NFQWS_BASE_ARGS при отсутствии
 fortnite_ensure_active_game_blob() {
@@ -3206,7 +3302,11 @@ fortnite_enable() {
     rm -f "$strat"
     info "Профиль Fortnite_UDP добавлен в NFQWS_ARGS_CUSTOM"
   fi
-  fortnite_ensure_udp_ports "$conf"
+  if ! fortnite_ensure_udp_ports "$conf"; then
+    error "Порты Fortnite не добавлены — профиль может быть в CUSTOM, но firewall не поднимется."
+    warn "Снимите профиль: меню 2 → 90 → 2"
+    return 1
+  fi
   fortnite_ensure_ipset_file || true
   # list must exist even if empty-ish — nfqws2 fails on missing path
   [ -f "$FORTNITE_IPSET_PATH" ] || : > "$FORTNITE_IPSET_PATH"
@@ -3234,8 +3334,9 @@ fortnite_disable() {
   fi
   backup_file "$conf" 2>/dev/null || true
   fortnite_remove_from_custom "$conf" || return 1
+  fortnite_strip_udp_ports "$conf"
   info "Профиль Fortnite_UDP удалён из NFQWS_ARGS_CUSTOM"
-  info "UDP_PORTS и $FORTNITE_IPSET_PATH оставлены (можно удалить вручную)"
+  info "$FORTNITE_IPSET_PATH оставлен (можно удалить вручную)"
   if [ -x "$init_script" ]; then
     service_restart "$init_script" 2>/dev/null || "$init_script" restart 2>/dev/null || true
     info "Сервис перезапущен"
@@ -3244,14 +3345,17 @@ fortnite_disable() {
 }
 
 fortnite_check_ports() {
-  local conf="$1" line val p ok=0 miss=0
+  local conf="$1" line val p ok=0 miss=0 slots=0
   [ -f "$conf" ] || conf=$(nfqws_conf_path 2)
-  line=$(grep -E '^UDP_PORTS=' "$conf" 2>/dev/null | head -1)
-  val=${line#UDP_PORTS=}
-  val=$(printf '%s' "$val" | tr -d '"' | tr -d "'")
+  val=$(fortnite_get_udp_ports "$conf")
+  slots=$(fortnite_multiport_slots "$val")
   info "UDP_PORTS=$val"
+  info "Слотов multiport: $slots / 15 (лимит iptables; >15 → too many ports specified)"
+  if [ "$slots" -gt 15 ] 2>/dev/null; then
+    error "Превышен лимит multiport — NFQWS2 не установит firewall. Уберите лишние порты или 90→2."
+  fi
   IFS=','
-  for p in $FORTNITE_UDP_PORTS_CONF; do
+  for p in $FORTNITE_UDP_PORTS_CORE $FORTNITE_UDP_PORTS_EXTRA; do
     p=$(printf '%s' "$p" | tr -d ' ')
     [ -n "$p" ] || continue
     if printf ',%s,' "$val" | grep -qF ",${p},"; then

@@ -1,3 +1,7 @@
+### 0.11.40
+
+- **Fortnite 90**: лимит iptables multiport 15 — в UDP_PORTS только core `9000:10000,15000:15999` (+ extra если влезает); при выкл. порты снимаются; проверка слотов
+
 ### 0.11.39
 
 - **Стратегии → 90) Fortnite UDP (ошибка #5)**: вкл/выкл профиль в `NFQWS_ARGS_CUSTOM`, проверка портов, `ipset_fortnite.list` (AWS/GCP), blob ACTIVE_GAME; только nfqws2
