@@ -5764,6 +5764,36 @@ menu_keenloom() {
   refresh_opkg_cache 2>/dev/null || true
 }
 
+XKEEN_INSTALL_URL="${XKEEN_INSTALL_URL:-https://raw.githubusercontent.com/jameszeroX/XKeen/main/install.sh}"
+
+menu_xkeen() {
+  local old_pwd
+  echo
+  printf '%s\n' "${BOLD}XKeen (jameszeroX)${NC}"
+  printf '%s\n' "Менеджер прокси-ядер Xray / Mihomo для Keenetic / Netcraze (Entware)"
+  echo
+  if ! confirm_yes "Продолжить установку"; then
+    info "Отменено."
+    return 0
+  fi
+  if ! command -v curl >/dev/null 2>&1 || ! command -v tar >/dev/null 2>&1; then
+    info "Установка зависимостей (curl, tar)..."
+    opkg update && opkg install curl tar || {
+      error "Не удалось установить curl / tar."
+      return 1
+    }
+  fi
+  old_pwd=$(pwd 2>/dev/null || echo "/")
+  cd /tmp 2>/dev/null || true
+  if ! run_menu_remote_sh "21" "XKeen" "$XKEEN_INSTALL_URL" 500; then
+    cd "$old_pwd" 2>/dev/null || true
+    error "Установщик XKeen завершился с ошибкой."
+    return 1
+  fi
+  cd "$old_pwd" 2>/dev/null || true
+  refresh_opkg_cache 2>/dev/null || true
+}
+
 menu_magitrickle() {
   echo
   info "MagiTrickle"
@@ -8845,6 +8875,7 @@ run_menu_choice() {
       18) menu_warpscout || true ;;
       19) menu_antiscan || true ;;
       20) menu_keenloom || true ;;
+      21) menu_xkeen || true ;;
       S|s) menu_service || true ;;
       U|u) opkg_upgrade_all || true ;;
       o|O) menu_opera_hidden || true ;;
@@ -8899,6 +8930,7 @@ main_menu() {
     echo "      18. warpscout"
     echo "      19. Antiscan"
     echo "      20. keenloom"
+    echo "      21. XKeen"
     echo
     printf '%s\n' "${CYAN}${BOLD}[::]  ${LBL_REMOVE} [${GREEN}S${CYAN}${BOLD}]  |  ${LBL_LANG} [${GREEN}77${CYAN}${BOLD}]${NC}"
     echo "      88. $LBL_88"
@@ -9010,6 +9042,7 @@ resolve_menu_arg() {
     18|warp|warpscout|warps) printf '%s\n' "18" ;;
     19|antiscan|ascn) printf '%s\n' "19" ;;
     20|keenloom|loom) printf '%s\n' "20" ;;
+    21|xkeen) printf '%s\n' "21" ;;
     s|service) printf '%s\n' "S" ;;
     u|upgrade|opkg-upgrade) printf '%s\n' "U" ;;
     o|opera|opera-proxy) printf '%s\n' "o" ;;
@@ -9047,6 +9080,7 @@ menu_cli_help() {
   echo "  18 warp|warpscout"
   echo "  19 antiscan|ascn"
   echo "  20 keenloom|loom"
+  echo "  21 xkeen"
   echo "  S  service                service tools"
   echo "  U  u|upgrade              upgrade all packages"
   echo "  77 lang                   interface language"
