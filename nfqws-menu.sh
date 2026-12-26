@@ -1263,6 +1263,18 @@ show_installed() {
     extras="${extras}tool|telemt-panel|${v:-ok}|telemt-panel
 "
   fi
+  # xkeen-ui: бинарь --version → pkg_version из кэша
+  if [ -x /opt/sbin/xkeen-ui ] || [ -x /opt/bin/xkeen-ui ] || [ -x /opt/etc/init.d/S99xkeen-ui ]; then
+    v=""
+    if [ -x /opt/sbin/xkeen-ui ]; then
+      v=$(/opt/sbin/xkeen-ui --version 2>/dev/null | head -n1 | sed -n 's/.*[vV]\([0-9][0-9]*\.[0-9][0-9.]*\).*/\1/p')
+    elif [ -x /opt/bin/xkeen-ui ]; then
+      v=$(/opt/bin/xkeen-ui --version 2>/dev/null | head -n1 | sed -n 's/.*[vV]\([0-9][0-9]*\.[0-9][0-9.]*\).*/\1/p')
+    fi
+    [ -z "$v" ] && v=$(pkg_version xkeen-ui 2>/dev/null || true)
+    extras="${extras}tool|xkeen-ui|${v:-ok}|xkeen-ui
+"
+  fi
   [ -d /opt/etc/awg-manager ] && extras="${extras}awgdir
 "
 
@@ -1284,7 +1296,9 @@ show_installed() {
     G="$GREEN" N="$NC" R="${RUN_MARK}" U="${UPD_MARK}" D="$DIM" \
     awk -v none="$LBL_NONE" '
     function ver_gt(a, b,   i, na, nb, xa, xb, ca, cb) {
+      sub(/^[vV]/, "", a); sub(/^[vV]/, "", b)
       if (a == "" || b == "" || a == b) return 0
+      if (b == "ok" || b == "?") return 1
       na = split(a, A, /[^0-9A-Za-z]+/)
       nb = split(b, B, /[^0-9A-Za-z]+/)
       for (i = 1; i <= na || i <= nb; i++) {
@@ -1312,7 +1326,10 @@ show_installed() {
       if (ver_gt(rem, localv)) return U G rem N
       return ""
     }
-    function proc_has(s) { return index(PROC, s) > 0 }
+    function proc_has(s) {
+      if (s == "") return 0
+      return (s in procs)
+    }
     # pkg из opkg: proc-маркер; спец: web/ui/none
     function emit_opkg(pkg, proc, special,   up) {
       if (!(pkg in opkg)) return
@@ -1342,7 +1359,13 @@ show_installed() {
       }
       next
     }
-    section == "proc" { PROC = PROC $0 "\n"; next }
+    section == "proc" {
+      if (NF >= 5) {
+        c5 = $5; sub(/^.*\//, "", c5); procs[c5] = 1
+        if (NF >= 6) { c6 = $6; sub(/^.*\//, "", c6); procs[c6] = 1 }
+      }
+      next
+    }
     section == "upd" {
       if ($1 != "" && $1 != "checked") {
         rem = $0; sub(/^[^ ]+ /, "", rem); remote[$1] = rem
@@ -1399,16 +1422,39 @@ show_installed() {
         row("telemt", tools["telemt"], mark_run(proc_has("telemt")))
       if ("telemt-panel" in tools)
         row("telemt-panel", tools["telemt-panel"], mark_run(proc_has("telemt-panel")))
+      if ("xkeen-ui" in tools)
+        row("xkeen-ui", tools["xkeen-ui"], mark_run(proc_has("xkeen-ui")))
 
       # прочие init.d (cron, dropbear, opera-proxy, …)
       skip["nfqws"]=1; skip["nfqws2"]=1; skip["lighttpd"]=1; skip["usque"]=1
       skip["tg-ws-proxy"]=1; skip["tg-ws-proxy-rs"]=1; skip["magitrickle"]=1
       skip["telemt"]=1; skip["telemt-panel"]=1; skip["firc"]=1; skip["ascn"]=1
-      skip["keenloom"]=1
+      skip["keenloom"]=1; skip["xkeen-ui"]=1
       if (("awg-manager" in opkg) || awgdir) skip["awg-manager"]=1
+      n_init = 0
       for (svc in inits) {
         if (svc in skip) continue
-        row(svc, (svc in opkg) ? opkg[svc] : "", mark_run(proc_has(svc)))
+        init_list[++n_init] = svc
+      }
+      for (i = 1; i <= n_init; i++) {
+        for (j = i + 1; j <= n_init; j++) {
+          if (init_list[i] > init_list[j]) {
+            tmp_s = init_list[i]; init_list[i] = init_list[j]; init_list[j] = tmp_s
+          }
+        }
+      }
+      for (i = 1; i <= n_init; i++) {
+        svc = init_list[i]
+        sver = (svc in opkg) ? opkg[svc] : ""
+        if (sver == "" && svc == "crond") {
+          sver = ("cron" in opkg) ? opkg["cron"] : (("busybox" in opkg) ? opkg["busybox"] : "")
+        }
+        if (svc == "xkeen") {
+          sup = proc_has("xkeen") || proc_has("xray") || proc_has("mihomo")
+        } else {
+          sup = proc_has(svc)
+        }
+        row(svc, sver, mark_run(sup))
       }
       if (shown == 0) printf "  %s%s%s\n", D, none, N
     }
@@ -8526,8 +8572,7 @@ upd_check_bg() {
   if is_awg_manager_installed; then
     # канал: stable → /releases/latest; Dev (+r) → tag latest (Development)
     ver=$(awg_manager_remote_ver 2>/dev/null) || ver=""
-    [ -n "$ver" ] && printf 'awg-manager %s
-' "$ver" >> "$tmp"
+    [ -n "$ver" ] && printf 'awg-manager %s\n' "$ver" >> "$tmp"
   fi
   # Время проверки пишется всегда: иначе неудачный прогон повторялся бы на
   # каждом входе в меню.
@@ -8537,9 +8582,7 @@ upd_check_bg() {
   if ! upd_has_pending; then
     return 0
   fi
-  if [ -r "/proc/${MENU_PID}/cmdline" ] &&
-     tr -d '\0' < "/proc/${MENU_PID}/cmdline" 2>/dev/null | grep -q 'nfqws-menu'
-  then
+  if _menu_is_menu_pid "$MENU_PID"; then
     kill -USR1 "$MENU_PID" 2>/dev/null || true
   fi
   return 0
