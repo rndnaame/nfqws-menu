@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.38"
+SCRIPT_VERSION="0.11.39"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -3022,6 +3022,307 @@ restore_conf_from_backup() {
   info "Сервис перезапущен."
 }
 
+
+# ---------------------------------------------------------------------------
+# Fortnite UDP (ошибка #5) — ipset + профиль в NFQWS_ARGS_CUSTOM (nfqws2)
+# Discussion: Flowseal/zapret-discord-youtube #19837 способ 2
+# ---------------------------------------------------------------------------
+FORTNITE_IPSET_NAME="ipset_fortnite.list"
+FORTNITE_IPSET_PATH="/opt/etc/nfqws2/lists/ipset_fortnite.list"
+FORTNITE_UDP_PORTS_CONF="5222,5795,6250,9000:10000,15000:15999"
+FORTNITE_MARKER="Fortnite_UDP"
+FORTNITE_ACTIVE_GAME_BLOB="/opt/etc/nfqws2/blobs/quic_initial_4pda_to.bin"
+
+fortnite_profile_lines() {
+  cat <<'PROF'
+--name=Fortnite_UDP
+--filter-udp=5222,5795,6250,9000-10000,15000-15999
+--ipset=/opt/etc/nfqws2/lists/ipset_fortnite.list
+--out-range=-n2
+--payload=all
+--lua-desync=fake:blob=ACTIVE_GAME:repeats=12:payload=all
+PROF
+}
+
+fortnite_is_enabled() {
+  local conf="$1"
+  [ -f "$conf" ] || return 1
+  grep -qE -- "--name=[[:space:]]*${FORTNITE_MARKER}|--name=\"${FORTNITE_MARKER}\"" "$conf" 2>/dev/null
+}
+
+fortnite_ensure_ipset_file() {
+  local dest="$FORTNITE_IPSET_PATH" url name="$FORTNITE_IPSET_NAME"
+  mkdir -p "$(dirname "$dest")" 2>/dev/null || true
+  if [ -s "$dest" ]; then
+    info "ipset Fortnite уже есть: $dest ($(wc -c < "$dest" 2>/dev/null | tr -d ' ') байт)"
+    return 0
+  fi
+  info "Скачивание $name ..."
+  if download_file "${RAW_BASE}/strategies/lists/${name}" "$dest" && [ -s "$dest" ]; then
+    info "  → $dest"
+    return 0
+  fi
+  error "Не удалось скачать $name"
+  return 1
+}
+
+# Добавить порты в UDP_PORTS (точные токены через запятую; диапазоны с :)
+fortnite_ensure_udp_ports() {
+  local conf="$1" ports="$FORTNITE_UDP_PORTS_CONF" p line val tok missing="" 
+  line=$(grep -E '^UDP_PORTS=' "$conf" 2>/dev/null | head -1)
+  if [ -z "$line" ]; then
+    printf 'UDP_PORTS=%s\n' "$ports" >> "$conf"
+    info "UDP_PORTS: создано → $ports"
+    return 0
+  fi
+  val=${line#UDP_PORTS=}
+  val=$(printf '%s' "$val" | tr -d '"' | tr -d "'")
+  IFS=',' 
+  for p in $ports; do
+    p=$(printf '%s' "$p" | tr -d ' ')
+    [ -n "$p" ] || continue
+    if ! printf ',%s,' "$val" | grep -qF ",${p},"; then
+      if [ -z "$val" ]; then val="$p"; else val="${val},${p}"; fi
+      missing="${missing} ${p}"
+    fi
+  done
+  unset IFS
+  if [ -n "$missing" ]; then
+    sed -i "s|^UDP_PORTS=.*|UDP_PORTS=${val}|" "$conf"
+    info "UDP_PORTS: добавлены Fortnite:${missing}"
+    info "UDP_PORTS → $val"
+  else
+    info "UDP_PORTS: все порты Fortnite уже есть"
+  fi
+}
+
+# Зарегистрировать blob ACTIVE_GAME в NFQWS_BASE_ARGS при отсутствии
+fortnite_ensure_active_game_blob() {
+  local conf="$1" blob="$FORTNITE_ACTIVE_GAME_BLOB"
+  if grep -qE -- '--blob=ACTIVE_GAME:' "$conf" 2>/dev/null; then
+    info "blob ACTIVE_GAME уже в конфиге"
+    return 0
+  fi
+  # скачать blob если нет
+  if [ ! -s "$blob" ]; then
+    mkdir -p "$(dirname "$blob")" 2>/dev/null || true
+    info "Скачивание quic_initial_4pda_to.bin (ACTIVE_GAME) ..."
+    download_file "${RAW_BASE}/strategies/blobs/quic_initial_4pda_to.bin" "$blob" || true
+  fi
+  if [ ! -s "$blob" ]; then
+    warn "Нет $blob — Fortnite-профиль может не стартовать без ACTIVE_GAME"
+    return 1
+  fi
+  # вставить строку blob после первой строки NFQWS_BASE_ARGS="
+  local tmp="/tmp/nfqws-fn-blob-$$.tmp"
+  awk -v blobline="                 --blob=ACTIVE_GAME:@${blob}" '
+    BEGIN { done=0 }
+    {
+      print
+      if (!done && $0 ~ /^NFQWS_BASE_ARGS="/) {
+        print blobline
+        done=1
+      }
+    }
+  ' "$conf" > "$tmp" && mv "$tmp" "$conf"
+  info "Добавлен --blob=ACTIVE_GAME в NFQWS_BASE_ARGS"
+  return 0
+}
+
+fortnite_remove_from_custom() {
+  local conf="$1" tmp="/tmp/nfqws-fn-rm-$$.tmp"
+  # Удаляет блок --name=Fortnite_UDP ... до следующего --new/--name= или закрытия CUSTOM
+  awk '
+    BEGIN { skip=0; in_custom=0; q=0 }
+    function countq(s,   n,i,c) { n=0; for(i=1;i<=length(s);i++){c=substr(s,i,1); if(c=="\"") n++} return n }
+    {
+      line=$0
+      if (line ~ /^[[:space:]]*NFQWS_ARGS_CUSTOM=/) {
+        in_custom=1
+        q = countq(line) % 2
+        if (q==0 && line ~ /"/) { in_custom=0 }
+        print line
+        next
+      }
+      if (in_custom) {
+        q = (q + countq(line)) % 2
+        if (skip) {
+          if (line ~ /^[[:space:]]*--name=/) { skip=0; print line; next }
+          if (line ~ /^[[:space:]]*--new[[:space:]]*$/) { next }
+          if (line ~ /^[[:space:]]*"[[:space:]]*$/ || line ~ /^"/) { skip=0; print line; in_custom=0; next }
+          if (q==0 && line ~ /"/) { skip=0; print line; in_custom=0; next }
+          next
+        }
+        if (line ~ /--name=[[:space:]]*Fortnite_UDP/ || line ~ /--name="Fortnite_UDP"/) {
+          skip=1
+          next
+        }
+        # убрать сиротский --new перед Fortnite если следующий блок был только Fortnite — обрабатывается выше
+        print line
+        if (q==0 && line ~ /"/) in_custom=0
+        next
+      }
+      print line
+    }
+  ' "$conf" > "$tmp" || { rm -f "$tmp"; return 1; }
+  # подчистить двойные --new подряд
+  awk '
+    BEGIN { prev_new=0 }
+    {
+      if ($0 ~ /^[[:space:]]*--new[[:space:]]*$/) {
+        if (prev_new) next
+        prev_new=1
+        print
+        next
+      }
+      prev_new=0
+      print
+    }
+  ' "$tmp" > "${tmp}.2" && mv "${tmp}.2" "$conf"
+  rm -f "$tmp"
+  return 0
+}
+
+fortnite_enable() {
+  local conf init_script
+  conf=$(nfqws_conf_path 2)
+  init_script=$(nfqws_init_path 2)
+  if [ ! -f "$conf" ]; then
+    error "Нет $conf — сначала установите nfqws2-keenetic"
+    return 1
+  fi
+  if fortnite_is_enabled "$conf"; then
+    info "Профиль Fortnite_UDP уже в конфиге"
+  else
+    backup_file "$conf" 2>/dev/null || true
+    fortnite_ensure_ipset_file || return 1
+    fortnite_ensure_active_game_blob "$conf" || true
+    local strat="/tmp/nfqws-fn-prof-$$.txt"
+    fortnite_profile_lines > "$strat"
+    if ! inject_custom_strategy "$conf" "$strat"; then
+      rm -f "$strat"
+      return 1
+    fi
+    rm -f "$strat"
+    info "Профиль Fortnite_UDP добавлен в NFQWS_ARGS_CUSTOM"
+  fi
+  fortnite_ensure_udp_ports "$conf"
+  fortnite_ensure_ipset_file || true
+  # list must exist even if empty-ish — nfqws2 fails on missing path
+  [ -f "$FORTNITE_IPSET_PATH" ] || : > "$FORTNITE_IPSET_PATH"
+  echo
+  info "=== Проверка портов Fortnite ==="
+  fortnite_check_ports "$conf"
+  if [ -x "$init_script" ]; then
+    service_restart "$init_script" 2>/dev/null || "$init_script" restart 2>/dev/null || true
+    info "Сервис перезапущен"
+  fi
+  return 0
+}
+
+fortnite_disable() {
+  local conf init_script
+  conf=$(nfqws_conf_path 2)
+  init_script=$(nfqws_init_path 2)
+  if [ ! -f "$conf" ]; then
+    error "Нет $conf"
+    return 1
+  fi
+  if ! fortnite_is_enabled "$conf"; then
+    info "Профиль Fortnite_UDP не найден — нечего удалять"
+    return 0
+  fi
+  backup_file "$conf" 2>/dev/null || true
+  fortnite_remove_from_custom "$conf" || return 1
+  info "Профиль Fortnite_UDP удалён из NFQWS_ARGS_CUSTOM"
+  info "UDP_PORTS и $FORTNITE_IPSET_PATH оставлены (можно удалить вручную)"
+  if [ -x "$init_script" ]; then
+    service_restart "$init_script" 2>/dev/null || "$init_script" restart 2>/dev/null || true
+    info "Сервис перезапущен"
+  fi
+  return 0
+}
+
+fortnite_check_ports() {
+  local conf="$1" line val p ok=0 miss=0
+  [ -f "$conf" ] || conf=$(nfqws_conf_path 2)
+  line=$(grep -E '^UDP_PORTS=' "$conf" 2>/dev/null | head -1)
+  val=${line#UDP_PORTS=}
+  val=$(printf '%s' "$val" | tr -d '"' | tr -d "'")
+  info "UDP_PORTS=$val"
+  IFS=','
+  for p in $FORTNITE_UDP_PORTS_CONF; do
+    p=$(printf '%s' "$p" | tr -d ' ')
+    [ -n "$p" ] || continue
+    if printf ',%s,' "$val" | grep -qF ",${p},"; then
+      printf '  %sOK%s  %s\n' "$GREEN" "$NC" "$p"
+      ok=$((ok+1))
+    else
+      printf '  %sнет%s %s\n' "$RED" "$NC" "$p"
+      miss=$((miss+1))
+    fi
+  done
+  unset IFS
+  if fortnite_is_enabled "$conf"; then
+    info "Профиль Fortnite_UDP: включён"
+  else
+    warn "Профиль Fortnite_UDP: выключен"
+  fi
+  if [ -s "$FORTNITE_IPSET_PATH" ]; then
+    info "ipset: $FORTNITE_IPSET_PATH ($(grep -cE '^[0-9]' "$FORTNITE_IPSET_PATH" 2>/dev/null || echo 0) CIDR)"
+  else
+    warn "ipset отсутствует или пуст: $FORTNITE_IPSET_PATH"
+  fi
+  if grep -qE -- '--blob=ACTIVE_GAME:' "$conf" 2>/dev/null; then
+    info "blob ACTIVE_GAME: есть"
+  else
+    warn "blob ACTIVE_GAME: нет в конфиге"
+  fi
+  [ "$miss" -eq 0 ]
+}
+
+menu_fortnite_udp() {
+  need_nfqws_installed || return 0
+  if ! is_installed "nfqws2-keenetic"; then
+    error "Fortnite UDP (ошибка #5) доступен только для nfqws2-keenetic"
+    return 0
+  fi
+  local conf
+  conf=$(nfqws_conf_path 2)
+  echo
+  info "Fortnite UDP — ошибка подключения #5 (способ 2: ipset)"
+  info "Порты: $FORTNITE_UDP_PORTS_CONF"
+  info "Список: strategies/lists/ipset_fortnite.list"
+  if fortnite_is_enabled "$conf"; then
+    info "Сейчас: профиль ВКЛЮЧЁН"
+  else
+    info "Сейчас: профиль выключен"
+  fi
+  echo
+  echo "  1) Включить профиль Fortnite (добавить + порты + ipset)"
+  echo "  2) Выключить профиль Fortnite"
+  echo "  3) Проверить порты / ipset / blob"
+  echo "  0) ${LBL_BACK_ITEM}"
+  ask "${LBL_YOUR_CHOICE} [0]: "
+  read_menu fn
+  case "$fn" in
+    1)
+      confirm_yes "Добавить Fortnite_UDP в текущий nfqws2.conf?" || { info "Отменено."; return 0; }
+      fortnite_enable || true
+      ;;
+    2)
+      confirm_yes "Удалить Fortnite_UDP из конфига?" || { info "Отменено."; return 0; }
+      fortnite_disable || true
+      ;;
+    3)
+      fortnite_check_ports "$conf" || true
+      ;;
+    0|"") return 0 ;;
+    *) warn "Неверный выбор." ;;
+  esac
+  return 0
+}
+
 menu_strategy() {
   need_nfqws_installed || return
   pick_nfqws_ver 0 || return
@@ -3072,12 +3373,23 @@ menu_strategy() {
     files="$files $f"
     i=$((i + 1))
   done
+  if [ "$NFQWS_VER" = "2" ]; then
+    printf '  %s90) Fortnite UDP (ошибка #5, ipset)%s\n' "${YELLOW}${BOLD}" "$NC"
+  fi
   printf '  %s99) Восстановление из backup%s\n' "${YELLOW}${BOLD}" "$NC"
   echo "   0) ${LBL_BACK_ITEM}"
   ask "${LBL_YOUR_CHOICE} [0]: "
   read -r num
   [ -z "$num" ] || [ "$num" = "0" ] && return
 
+  if [ "$num" = "90" ]; then
+    if [ "$NFQWS_VER" != "2" ]; then
+      warn "Пункт 90 только для nfqws2"
+      return
+    fi
+    menu_fortnite_udp
+    return
+  fi
   if [ "$num" = "99" ]; then
     restore_conf_from_backup "$NFQWS_VER"
     return

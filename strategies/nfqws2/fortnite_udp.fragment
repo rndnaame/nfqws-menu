@@ -1,0 +1,6 @@
+--name=Fortnite_UDP
+--filter-udp=5222,5795,6250,9000-10000,15000-15999
+--ipset=/opt/etc/nfqws2/lists/ipset_fortnite.list
+--out-range=-n2
+--payload=all
+--lua-desync=fake:blob=ACTIVE_GAME:repeats=12:payload=all

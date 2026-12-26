@@ -1,3 +1,7 @@
+### 0.11.39
+
+- **Стратегии → 90) Fortnite UDP (ошибка #5)**: вкл/выкл профиль в `NFQWS_ARGS_CUSTOM`, проверка портов, `ipset_fortnite.list` (AWS/GCP), blob ACTIVE_GAME; только nfqws2
+
 ### 0.11.38
 
 - **S→1 UPX**: больше не глотает stderr — видны файлы с ошибками; лог в `/tmp/upx-menu-*.log`
