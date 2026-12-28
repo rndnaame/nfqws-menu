@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.42"
+SCRIPT_VERSION="0.11.43"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -6010,22 +6010,47 @@ ver_gt_awg() {
 }
 
 # Актуальная remote-версия для канала установленного awg-manager.
-# stable → только stable; Dev (+r) → только Development (tag latest).
+# stable → releases/latest (redirect + API fallback); Dev (+r) → tag latest.
 awg_manager_remote_ver() {
-  local cur
+  local cur rem json name ver url
   cur=$(pkg_version "awg-manager" 2>/dev/null || true)
   case "$cur" in
-    *+*) awg_dev_remote_ver ;;
-    *)   upd_release_tag "hoaxisr/awg-manager" ;;
+    *+*)
+      awg_dev_remote_ver
+      return $?
+      ;;
   esac
+  # 1) redirect /releases/latest (как upd_release_tag)
+  rem=$(upd_release_tag "hoaxisr/awg-manager" 2>/dev/null) || rem=""
+  if [ -n "$rem" ]; then
+    printf '%s' "$rem"
+    return 0
+  fi
+  # 2) API /releases/latest (часто живёт, когда redirect github.com режется)
+  command -v curl >/dev/null 2>&1 || return 1
+  for url in \
+    "https://api.github.com/repos/hoaxisr/awg-manager/releases/latest" \
+    "https://ghproxy.net/https://api.github.com/repos/hoaxisr/awg-manager/releases/latest"
+  do
+    json=$(curl -fsS -m 12 -H 'Accept: application/vnd.github+json' "$url" 2>/dev/null) || continue
+    ver=$(printf '%s' "$json" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+    [ -n "$ver" ] || continue
+    printf '%s' "$ver" | sed 's/^v//'
+    return 0
+  done
+  return 1
 }
 
 # Нужно ли тянуть UPX awg-manager: remote новее local (по каналу stable/dev).
+# Если live GitHub недоступен — берём версию из UPD_CACHE (тот же источник, что ⭡ в UI).
 awg_manager_upx_needs_update() {
   local cur rem
   cur=$(pkg_version "awg-manager" 2>/dev/null || true)
   [ -n "$cur" ] || return 0
   rem=$(awg_manager_remote_ver 2>/dev/null || true)
+  if [ -z "$rem" ]; then
+    rem=$(upd_remote "awg-manager" 2>/dev/null || true)
+  fi
   [ -n "$rem" ] || return 1
   [ "$cur" = "$rem" ] && return 1
   case "$cur" in
@@ -6947,11 +6972,12 @@ opkg_upgrade_all() {
     awg_ver=$(pkg_version "awg-manager" 2>/dev/null || echo "?")
     if is_awg_manager_upx; then
       if awg_upx_auto_needed; then
+        _rem=$(awg_manager_remote_ver 2>/dev/null || upd_remote "awg-manager" 2>/dev/null || echo "?")
         if has_awg_singbox; then
           _sbv=$(singbox_local_version 2>/dev/null || echo "?")
-          info "4/6  awg-manager UPX $awg_ver + SB/awgm-box ${_sbv} → проверка/обновление ..."
+          info "4/6  awg-manager UPX $awg_ver → ${_rem} + SB/awgm-box ${_sbv} ..."
         else
-          info "4/6  awg-manager UPX $awg_ver → обновление ..."
+          info "4/6  awg-manager UPX $awg_ver → ${_rem} ..."
         fi
         if update_awg_manager_upx_auto; then
           info "    ok"

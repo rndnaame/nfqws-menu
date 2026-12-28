@@ -1,3 +1,7 @@
+### 0.11.43
+
+- **U / awg UPX**: remote через API fallback + UPD_CACHE, если live GitHub/redirect недоступен (метка ⭡ больше не игнорируется)
+
 ### 0.11.40
 
 - **Fortnite 90**: лимит iptables multiport 15 — в UDP_PORTS только core `9000:10000,15000:15999` (+ extra если влезает); при выкл. порты снимаются; проверка слотов
