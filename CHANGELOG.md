@@ -1,3 +1,7 @@
+### 0.11.45
+
+- **10 dpi-detector**: установка с `DPI_UPX=1` (принудительно UPX-сборка для mips/mipsel/armv7)
+
 ### 0.11.44
 
 - **88 удаление nfqws-keenetic-web**: stop/kill lighttpd, remove 80-nfqws.conf, опционально `opkg remove --force-removal-of-dependent-packages lighttpd` (иначе после reboot :80/:443 → 403 на веб Keenetic)

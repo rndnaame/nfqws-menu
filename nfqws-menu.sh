@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.44"
+SCRIPT_VERSION="0.11.45"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -5469,6 +5469,10 @@ menu_dpi_detector() {
     fi
     return 0
   fi
+  # install.sh: DPI_UPX=1|force — сначала *-upx (mips/mipsel/armv7), иначе auto по свободному месту
+  info "Установка dpi-detector: принудительно UPX-сборка (DPI_UPX=1)"
+  DPI_UPX=1
+  export DPI_UPX
   run_menu_remote_sh "10" "dpi-detector" "$DPI_DETECTOR_INSTALL_URL" || return 1
   echo
   info "Очистка дубликатов dpi-detector (/tmp, /opt/root)..."
