@@ -1,14 +1,6 @@
-### 0.11.43
+### 0.11.44
 
-- **U / awg UPX**: remote через API fallback + UPD_CACHE, если live GitHub/redirect недоступен (метка ⭡ больше не игнорируется)
-
-### 0.11.40
-
-- **Fortnite 90**: лимит iptables multiport 15 — в UDP_PORTS только core `9000:10000,15000:15999` (+ extra если влезает); при выкл. порты снимаются; проверка слотов
-
-### 0.11.39
-
-- **Стратегии → 90) Fortnite UDP (ошибка #5)**: вкл/выкл профиль в `NFQWS_ARGS_CUSTOM`, проверка портов, `ipset_fortnite.list` (AWS/GCP), blob ACTIVE_GAME; только nfqws2
+- **88 удаление nfqws-keenetic-web**: stop/kill lighttpd, remove 80-nfqws.conf, опционально `opkg remove --force-removal-of-dependent-packages lighttpd` (иначе после reboot :80/:443 → 403 на веб Keenetic)
 
 ### 0.11.38
 

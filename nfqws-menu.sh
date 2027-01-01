@@ -10,7 +10,7 @@
 
 set -e
 
-SCRIPT_VERSION="0.11.43"
+SCRIPT_VERSION="0.11.44"
 
 RAW_BASE="https://raw.githubusercontent.com/rndnaame/nfqws-menu/main"
 STRATEGIES_API="https://api.github.com/repos/rndnaame/nfqws-menu/contents/strategies"
@@ -1573,8 +1573,10 @@ install_nfqws1() {
     warn "Обнаружен nfqws2-keenetic. Пакеты конфликтуют — nfqws-keenetic нельзя ставить вместе с nfqws2."
     if confirm_no "Удалить nfqws2-keenetic (и веб-интерфейс) перед установкой nfqws-keenetic?"; then
       stop_nfqws2_hard
-      opkg remove nfqws-keenetic-web nfqws2-keenetic 2>/dev/null || true
+      if is_installed "nfqws-keenetic-web"; then remove_nfqws_web || true; fi
+      opkg remove nfqws2-keenetic 2>/dev/null || true
       stop_nfqws2_hard
+      stop_lighttpd_hard
       refresh_opkg_cache
     else
       warn "Установка nfqws-keenetic отменена (nfqws2-keenetic остаётся)."
@@ -1605,8 +1607,10 @@ install_nfqws2() {
     warn "Обнаружен nfqws-keenetic. Пакеты конфликтуют — nfqws2 нельзя ставить вместе с nfqws-keenetic."
     if confirm_no "Удалить nfqws-keenetic (и веб-интерфейс) перед установкой nfqws2?"; then
       stop_nfqws1_hard
-      opkg remove nfqws-keenetic-web nfqws-keenetic 2>/dev/null || true
+      if is_installed "nfqws-keenetic-web"; then remove_nfqws_web || true; fi
+      opkg remove nfqws-keenetic 2>/dev/null || true
       stop_nfqws1_hard
+      stop_lighttpd_hard
       refresh_opkg_cache
     else
       warn "Установка nfqws2-keenetic отменена (nfqws-keenetic остаётся)."
@@ -2110,8 +2114,10 @@ menu_install_ipk_direct() {
         warn "Обнаружен nfqws2-keenetic. Пакеты конфликтуют — nfqws-keenetic нельзя ставить вместе с nfqws2."
         if confirm_no "Удалить nfqws2-keenetic (и веб-интерфейс) перед установкой nfqws-keenetic?"; then
           stop_nfqws2_hard
-          opkg remove nfqws-keenetic-web nfqws2-keenetic 2>/dev/null || true
+          if is_installed "nfqws-keenetic-web"; then remove_nfqws_web || true; fi
+          opkg remove nfqws2-keenetic 2>/dev/null || true
           stop_nfqws2_hard
+          stop_lighttpd_hard
           refresh_opkg_cache
         else
           warn "Установка nfqws-keenetic отменена (nfqws2-keenetic остаётся)."
@@ -2129,8 +2135,10 @@ menu_install_ipk_direct() {
         warn "Обнаружен nfqws-keenetic. Пакеты конфликтуют — nfqws2 нельзя ставить вместе с nfqws-keenetic."
         if confirm_no "Удалить nfqws-keenetic (и веб-интерфейс) перед установкой nfqws2?"; then
           stop_nfqws1_hard
-          opkg remove nfqws-keenetic-web nfqws-keenetic 2>/dev/null || true
+          if is_installed "nfqws-keenetic-web"; then remove_nfqws_web || true; fi
+          opkg remove nfqws-keenetic 2>/dev/null || true
           stop_nfqws1_hard
+          stop_lighttpd_hard
           refresh_opkg_cache
         else
           warn "Установка nfqws2-keenetic отменена (nfqws-keenetic остаётся)."
@@ -6740,6 +6748,81 @@ remove_nfqws_pkg() {
   esac
 }
 
+
+# Остановка Entware lighttpd (nfqws-keenetic-web / иногда ui).
+# Иначе после remove процесс остаётся и после reboot занимает :80/:443 → 403 на веб Keenetic.
+stop_lighttpd_hard() {
+  [ -x /opt/etc/init.d/S80lighttpd ] && /opt/etc/init.d/S80lighttpd stop 2>/dev/null || true
+  killall lighttpd 2>/dev/null || true
+  killall /opt/sbin/lighttpd 2>/dev/null || true
+  # pidfile, если есть
+  rm -f /opt/var/run/lighttpd.pid 2>/dev/null || true
+}
+
+# Удаление nfqws-keenetic-web + хвосты lighttpd, чтобы не перехватывать порт веб-UI роутера.
+remove_nfqws_web() {
+  info "Удаление nfqws-keenetic-web..."
+  stop_lighttpd_hard
+
+  if is_installed "nfqws-keenetic-web"; then
+    opkg remove nfqws-keenetic-web 2>/dev/null || opkg remove --force-depends nfqws-keenetic-web 2>/dev/null || true
+  fi
+
+  # конфиг пакета (opkg иногда оставляет conf.d)
+  rm -f /opt/etc/lighttpd/conf.d/80-nfqws.conf 2>/dev/null || true
+  if [ -f /opt/etc/nfqws_web.conf ]; then
+    if confirm_no "Удалить /opt/etc/nfqws_web.conf?"; then
+      rm -f /opt/etc/nfqws_web.conf && info "  удалён nfqws_web.conf" || true
+    fi
+  fi
+  # статика UI (не conf)
+  if [ -d /opt/share/www/nfqws ]; then
+    rm -rf /opt/share/www/nfqws 2>/dev/null || true
+    info "  удалён /opt/share/www/nfqws"
+  fi
+
+  stop_lighttpd_hard
+
+  # lighttpd тянется как Depends web; без remove после reboot снова слушает :80
+  if is_installed "lighttpd"; then
+    if is_installed "nfqws2-ui"; then
+      warn "nfqws2-ui ещё установлен — пакет lighttpd не трогаем."
+      warn "При конфликте с веб-UI роутера: /opt/etc/init.d/S80lighttpd stop"
+    else
+      echo
+      warn "lighttpd остался (зависимость web). После reboot он может занять :80/:443"
+      warn "и веб Keenetic начнёт отдавать 403 Forbidden."
+      if confirm_yes "Удалить lighttpd вместе с модулями (рекомендуется)?"; then
+        # reverse deps: mod-cgi/setenv/redirect/rewrite → lighttpd
+        opkg remove --force-removal-of-dependent-packages lighttpd 2>/dev/null \
+          || opkg remove --force-depends lighttpd lighttpd-mod-cgi lighttpd-mod-setenv \
+               lighttpd-mod-redirect lighttpd-mod-rewrite 2>/dev/null \
+          || true
+        stop_lighttpd_hard
+        info "lighttpd удалён."
+        # php8-cgi ставится под web — предложить, если больше не нужен
+        if is_installed "php8-cgi" || is_installed "php8-mod-session" || is_installed "php8-mod-curl"; then
+          if confirm_no "Также удалить php8-cgi / php8-mod-* (ставились для web)?"; then
+            opkg remove --autoremove php8-cgi php8-mod-session php8-mod-curl 2>/dev/null || true
+            opkg remove php8-cgi php8-mod-session php8-mod-curl 2>/dev/null || true
+          fi
+        fi
+      else
+        # хотя бы не автозапуск
+        if [ -x /opt/etc/init.d/S80lighttpd ]; then
+          if confirm_yes "Отключить автозапуск S80lighttpd (chmod -x)?"; then
+            chmod -x /opt/etc/init.d/S80lighttpd 2>/dev/null || true
+            info "Автозапуск lighttpd отключён."
+          fi
+        fi
+        warn "lighttpd оставлен. При 403 на 192.168.1.1: opkg remove --force-removal-of-dependent-packages lighttpd"
+      fi
+    fi
+  fi
+
+  info "nfqws-keenetic-web удалён."
+}
+
 # Хвосты nfqws2-ui после opkg remove (настройки / снимки / история)
 remove_nfqws2_ui_leftovers() {
   local paths="/opt/etc/nfqws-ui /opt/etc/nfqws2/.snapshots /opt/etc/nfqws2/.history"
@@ -6820,7 +6903,12 @@ menu_remove() {
           opkg remove nfqws2-ui 2>/dev/null || true
           remove_nfqws2_ui_leftovers
         fi
-        opkg remove nfqws-keenetic-web nfqws2-keenetic nfqws-keenetic 2>/dev/null || true
+        if is_installed "nfqws-keenetic-web"; then
+          remove_nfqws_web || true
+        else
+          stop_lighttpd_hard
+        fi
+        opkg remove nfqws2-keenetic nfqws-keenetic 2>/dev/null || true
         stop_nfqws2_hard
         stop_nfqws1_hard
         remove_dpi_detector
@@ -6853,6 +6941,9 @@ menu_remove() {
         nfqws-keenetic|nfqws2-keenetic)
           remove_nfqws_pkg "$target" || true
           info "$target удалён."
+          ;;
+        nfqws-keenetic-web)
+          remove_nfqws_web || true
           ;;
         *)
           opkg remove "$target"
